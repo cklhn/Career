@@ -1,6 +1,12 @@
 from fastapi import APIRouter, Request, Response, status
 
-from app.schemas.auth import LoginRequest, PasswordResetRequest, RefreshRequest, TokenPair
+from app.schemas.auth import (
+    LoginRequest,
+    PasswordResetRequest,
+    RefreshRequest,
+    RegisterRequest,
+    TokenPair,
+)
 from app.schemas.result import Result, success
 from app.services.auth import AuthService
 
@@ -32,6 +38,19 @@ async def logout(payload: RefreshRequest, request: Request) -> Response:
 async def new_login(payload: LoginRequest, request: Request) -> Result[TokenPair]:
     tokens = await _service(request).login(payload.identifier, payload.password)
     return success(tokens, request.state.trace_id)
+
+
+@new_router.post(
+    "/register",
+    response_model=Result[TokenPair],
+    status_code=status.HTTP_201_CREATED,
+)
+async def new_register(payload: RegisterRequest, request: Request) -> Result[TokenPair]:
+    tokens = await _service(request).register(
+        **payload.model_dump(),
+        trace_id=request.state.trace_id,
+    )
+    return success(tokens, request.state.trace_id, "注册成功")
 
 
 @new_router.post("/refresh", response_model=Result[TokenPair])

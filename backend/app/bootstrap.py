@@ -74,7 +74,6 @@ def configure_demo_services(app, settings) -> None:
             )
         )
     student_id = 1001
-    app.state.auth_service = AuthService(users=users, audits=audits, settings=settings)
     events = EventService(InMemoryEventRepository())
     app.state.event_service = events
     v1_profiles = InMemoryV1ProfileRepository()
@@ -88,6 +87,9 @@ def configure_demo_services(app, settings) -> None:
             grade_level="大二",
         )
     )
+    app.state.auth_service = AuthService(
+        users=users, audits=audits, settings=settings, events=events, profiles=v1_profiles
+    )
     app.state.student_profile_service = StudentProfileService(v1_profiles, events)
     mentor_relation_service = MentorRelationService(InMemoryMentorRelationRepository(), events)
     app.state.mentor_relation_service = mentor_relation_service
@@ -99,9 +101,8 @@ def configure_demo_services(app, settings) -> None:
     app.state.assessment_service = AssessmentService(
         InMemoryAssessmentRepository(build_demo_scales())
     )
-    app.state.assessment_v1_service = AssessmentV1Service(
-        InMemoryAssessmentV1Repository(build_v1_scale_specs()), events
-    )
+    assessment_v1_repository = InMemoryAssessmentV1Repository(build_v1_scale_specs())
+    app.state.assessment_v1_service = AssessmentV1Service(assessment_v1_repository, events)
     competencies = InMemoryCompetencyRepository()
     app.state.competency_service = CompetencyService(competencies)
     app.state.resume_service = ResumeService(
@@ -136,6 +137,8 @@ def configure_demo_services(app, settings) -> None:
         target_v1_repository,
         resume_v1_repository,
         events,
+        profiles=v1_profiles,
+        assessments=assessment_v1_repository,
     )
     planning_v1_repository = InMemoryPlanningV1Repository()
     app.state.planning_v1_service = PlanningV1Service(
@@ -145,6 +148,7 @@ def configure_demo_services(app, settings) -> None:
         agent=career_agent,
         profiles=v1_profiles,
         resumes=resume_v1_repository,
+        assessments=assessment_v1_repository,
     )
     app.state.operations_v1_service = OperationsV1Service(
         InMemoryOperationsV1Repository(),
@@ -154,6 +158,7 @@ def configure_demo_services(app, settings) -> None:
         profiles=v1_profiles,
         resumes=resume_v1_repository,
         llm_client=deepseek_client,
+        users=users,
     )
     targets = InMemoryTargetRepository(build_demo_targets())
     app.state.target_service = TargetService(targets, competencies)

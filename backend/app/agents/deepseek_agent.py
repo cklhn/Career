@@ -741,7 +741,8 @@ class CareerAgentOrchestrator:
             + " 小时）；\n"
             "4. 生成 3 个递进里程碑和 4-6 个可执行周任务（第 1-3 周为主），每个里程碑和任务都必须包含可核验的 acceptance_criteria；\n"
             "5. 对状态为 UNKNOWN 的能力要求，安排证据核验或短期体验任务，不得当作 0 分；\n"
-            "6. 严禁出现违禁词（诊断、保证、必然、确保录用、百分之百、心理疾病、人格缺陷）；不得编造不存在的官方政策。"
+            "6. 若 student_profile_summary 中包含 assessment_summary（职业兴趣/价值观/工作风格测评结果），请在规划摘要与任务执行方式中结合学生优势倾向给出个性化建议，并在 sources 中注明引用了测评结果；\n"
+            "7. 严禁出现违禁词（诊断、保证、必然、确保录用、百分之百、心理疾病、人格缺陷）；不得编造不存在的官方政策。"
         )
         user_payload = {
             "today": today,
@@ -770,6 +771,7 @@ class CareerAgentOrchestrator:
                 "available_hours": (profile or {}).get("available_hours"),
                 "skills": (profile or {}).get("skills"),
                 "career_preference": (profile or {}).get("career_preference"),
+                "assessment_summary": (profile or {}).get("assessment_summary"),
             },
             "competency_summary": (competency or {}).get("dimension_scores"),
             "gap_items": gap_items,

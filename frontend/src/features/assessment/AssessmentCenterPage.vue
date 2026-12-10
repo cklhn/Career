@@ -4,7 +4,15 @@ import { onMounted, reactive, ref } from 'vue'
 import { api } from '../../app/http'
 import AsyncState from '../../shared/AsyncState.vue'
 
-interface Scale { scale_dict_id: number; name: string; kind: string; version: string; item_count: number }
+interface Scale {
+  scale_dict_id: number
+  code?: string
+  name: string
+  kind: string
+  version: string
+  description?: string
+  item_count: number
+}
 const state = ref<'loading' | 'error' | 'empty' | 'ready'>('loading')
 const scales = ref<Scale[]>([])
 const tab = ref<'scales' | 'history' | 'preferences'>('scales')
@@ -21,6 +29,13 @@ const prefForm = reactive({
   revision_note: '整理当前工作偏好与自我探索反思',
   version: '1.0',
 })
+
+const kindLabels: Record<string, string> = {
+  interest: '职业兴趣探索',
+  work_values: '职业价值观探索',
+  trait: '工作方式与行为风格',
+  custom: '自定义专项测评',
+}
 
 async function load() {
   state.value = 'loading'
@@ -76,7 +91,7 @@ onMounted(load)
     <div class="head">
       <div>
         <h2>职业测评与自我探索</h2>
-        <p class="sub">兴趣、价值观、非临床行为风格与工作偏好分区呈现，不做心理诊断与职业定论。</p>
+        <p class="sub">提交后的测评结果将自动参与「目标库契合对照」与「DeepSeek 智能规划 / AI 生涯对话」，同时严格遵循非临床探索边界，不做心理诊断与职业定论。</p>
       </div>
       <div class="tabs">
         <button type="button" :class="{ active: tab === 'scales' }" @click="tab = 'scales'">测评量表</button>
@@ -89,12 +104,14 @@ onMounted(load)
       <AsyncState :state="state" empty="暂无可用测评" @retry="load">
         <div class="scale-grid">
           <article v-for="scale in scales" :key="scale.scale_dict_id" class="scale-card">
-            <span class="kind">{{ scale.kind }}</span>
+            <span class="kind">{{ kindLabels[scale.kind] || scale.kind }}</span>
             <h3>{{ scale.name }}</h3>
-            <p>{{ scale.item_count }} 题 · 版本 {{ scale.version }}</p>
-            <RouterLink class="start-link" :to="`/assessments/${scale.scale_dict_id}`">开始或继续</RouterLink>
+            <p v-if="scale.description" class="desc">{{ scale.description }}</p>
+            <p class="meta">{{ scale.item_count }} 题 · 版本 {{ scale.version }}</p>
+            <RouterLink class="start-link" :to="`/assessments/${scale.scale_dict_id}`">开始或继续作答 →</RouterLink>
           </article>
         </div>
+        <p class="admin-tip">提示：系统管理员（<code>admin</code>）可在后台「测评套卷管理」中自定义新增套卷、增删改题目或下架套卷，变更会即时同步至此页面。</p>
       </AsyncState>
     </div>
 
@@ -106,13 +123,13 @@ onMounted(load)
           <strong>记录 #{{ item.record_id }}</strong> · 版本 {{ item.scale_version }} · 状态：{{ item.record_status }}
           <p class="sub">进度 {{ item.progress_percent }}% · 提交时间 {{ item.submitted_at || '作答中' }}</p>
         </div>
-        <RouterLink v-if="item.record_status === 'SUBMITTED'" class="start-link" :to="`/assessment-reports/${item.record_id}`">查看报告</RouterLink>
+        <RouterLink v-if="item.record_status === 'SUBMITTED'" class="start-link" :to="`/assessment-reports/${item.record_id}`">查看深度报告 →</RouterLink>
       </article>
     </div>
 
     <article v-else class="panel pref-form">
       <h3>工作环境偏好与自我反思（版本 {{ prefForm.version }}）</h3>
-      <p class="sub">记录真实学习与实践体验中的偏好，系统将在目标比较中与测评结果并列展示，不会强行合并。</p>
+      <p class="sub">记录真实学习与实践体验中的偏好，系统将在目标比较与 DeepSeek 规划中结合参考，不会强行覆盖测评数据。</p>
       <div class="grid2">
         <label>协作方式偏好<select v-model="prefForm.work_mode"><option value="TEAM">团队协作</option><option value="HYBRID">混合模式</option><option value="INDEPENDENT">独立钻研</option></select></label>
         <label>工作节奏偏好<select v-model="prefForm.pace"><option value="STEADY">稳健节奏</option><option value="FAST">快节奏高挑战</option></select></label>
@@ -130,13 +147,15 @@ onMounted(load)
 
 <style scoped>
 .head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
-.sub { color: #64748b; }
+.sub, .meta { color: #64748b; }
+.desc { color: #334155; font-size: .92rem; line-height: 1.6; margin: 0; }
+.admin-tip { margin-top: 1rem; color: #64748b; font-size: .88rem; }
 .tabs { display: flex; gap: .5rem; }
 .tabs button { background: white; color: #334155; border: 1px solid #cbd5e1; box-shadow: none; }
 .tabs button.active { background: #1e3a8a; color: white; border-color: #1e3a8a; }
-.scale-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
-.scale-card { padding: 1.5rem; background: white; display: grid; gap: .6rem; }
-.kind { color: #0d9488; font-size: .78rem; font-weight: 800; text-transform: uppercase; }
+.scale-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1rem; }
+.scale-card { padding: 1.5rem; background: white; display: grid; gap: .6rem; align-content: start; }
+.kind { color: #0d9488; font-size: .78rem; font-weight: 800; }
 .start-link { display: inline-block; color: #2563eb; font-weight: 700; text-decoration: underline; }
 .panel { padding: 1.5rem; background: white; display: grid; gap: 1rem; }
 .hist-row { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: #f8fafc; }

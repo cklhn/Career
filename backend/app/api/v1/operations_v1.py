@@ -108,6 +108,10 @@ class AIConfigUpdate(BaseModel):
     max_tokens: int | None = Field(default=None, ge=128, le=8192)
 
 
+class UserStatusUpdate(BaseModel):
+    account_status: Literal["ACTIVE", "DISABLED"]
+
+
 def _service(request: Request):
     return request.app.state.operations_v1_service
 
@@ -387,3 +391,28 @@ async def admin_test_ai_config(
         user.role_code, int(user.user_id), request.state.trace_id
     )
     return success(data, request.state.trace_id)
+
+
+@router.get("/admin/users", response_model=Result[dict])
+async def admin_list_users(
+    request: Request, user: Annotated[CurrentUser, Depends(current_user)]
+):
+    items = await _service(request).list_users(user.role_code)
+    return success({"items": items, "total": len(items)}, request.state.trace_id)
+
+
+@router.patch("/admin/users/{target_user_id}/status", response_model=Result[dict])
+async def admin_update_user_status(
+    target_user_id: int,
+    payload: UserStatusUpdate,
+    request: Request,
+    user: Annotated[CurrentUser, Depends(current_user)],
+):
+    data = await _service(request).update_user_status(
+        user.role_code,
+        int(user.user_id),
+        target_user_id,
+        payload.account_status,
+        request.state.trace_id,
+    )
+    return success(data, request.state.trace_id, "账号状态已更新")

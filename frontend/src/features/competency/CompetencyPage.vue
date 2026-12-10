@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import { api } from '../../app/http'
 import EChartBox from '../../components/EChartBox.vue'
@@ -16,15 +16,26 @@ interface Candidate {
 interface Evidence { item_id: string; competency_code: string; demonstrated_level: number; description: string }
 
 const error = ref('')
+const notice = ref('')
 const resumeId = ref<string | number>('')
 const fileName = ref('')
 const candidates = ref<Candidate[]>([])
+const docConfirmed = ref<Candidate[]>([])
 const evidence = ref<Evidence[]>([])
 const profile = ref<any>(null)
 const history = ref<any[]>([])
 const compareFrom = ref<number | null>(null)
 const compareTo = ref<number | null>(null)
 const diffResult = ref<any>(null)
+
+const competencyLabels: Record<string, string> = {
+  programming: '编程开发',
+  data_analysis: '数据分析',
+  communication: '沟通协作',
+  project_execution: '项目执行',
+  research_analysis: '科研与算法分析',
+  product_requirements: '产品需求分析',
+}
 
 const dimLabels: Record<string, string> = {
   professional_knowledge: '专业知识',
@@ -60,6 +71,7 @@ const radarOption = computed(() => {
 
 async function upload(event: Event) {
   error.value = ''
+  notice.value = ''
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
   if (!/\.(pdf|docx|txt|md)$/i.test(file.name)) { error.value = '仅支持 PDF、DOCX 或 TXT / MD 文件'; return }
@@ -68,6 +80,7 @@ async function upload(event: Event) {
   const body = new FormData(); body.append('file', file)
   const response = await api.post('/resumes', body)
   resumeId.value = response.data.data.document_id
+  docConfirmed.value = []
   candidates.value = response.data.data.parsed_items.map((item: any) => ({
     ...item,
     demonstrated_level: item.demonstrated_level ?? 3,
@@ -76,33 +89,54 @@ async function upload(event: Event) {
 }
 
 async function confirm(candidate: Candidate) {
-  const items = candidates.value.map((item) => ({
-    ...item,
-    confirmed: item === candidate || Boolean(item.confirmed),
-  }))
+  error.value = ''
+  notice.value = ''
+  const confirmedItem: Candidate = { ...candidate, confirmed: true }
+  const remaining = candidates.value.filter((item) => item !== candidate)
+  const items = [
+    ...docConfirmed.value.map((item) => ({ ...item, confirmed: true })),
+    confirmedItem,
+    ...remaining,
+  ]
   await api.put(`/resumes/${resumeId.value}/items`, { items })
   await api.post(`/resumes/${resumeId.value}/confirm`)
-  evidence.value.push(candidate as Evidence)
-  candidates.value = candidates.value.filter((item) => item !== candidate)
+  docConfirmed.value.push(confirmedItem)
+  evidence.value.push(confirmedItem as Evidence)
+  candidates.value = remaining
+  notice.value = '该条能力证据已确认入库，全部核对后请点击「更新能力画像」刷新五维雷达图。'
 }
 
 async function confirmAll() {
   if (!candidates.value.length) return
-  const items = candidates.value.map((item) => ({ ...item, confirmed: true }))
+  error.value = ''
+  notice.value = ''
+  const newlyConfirmed = candidates.value.map((item) => ({ ...item, confirmed: true }))
+  const items = [
+    ...docConfirmed.value.map((item) => ({ ...item, confirmed: true })),
+    ...newlyConfirmed,
+  ]
   await api.put(`/resumes/${resumeId.value}/items`, { items })
   await api.post(`/resumes/${resumeId.value}/confirm`)
-  evidence.value.push(...(items as Evidence[]))
+  docConfirmed.value.push(...newlyConfirmed)
+  evidence.value.push(...(newlyConfirmed as Evidence[]))
   candidates.value = []
+  notice.value = '已全部确认入库，请点击「更新能力画像」生成最新画像版本。'
 }
 
 async function updateProfile() {
+  error.value = ''
+  notice.value = ''
   profile.value = (await api.post('/competency/profiles/recompute', { reason: 'RESUME_CONFIRMED' })).data.data
+  notice.value = `能力画像已更新至版本 V${profile.value.version_no}，目标对照将立即引用最新证据。`
 }
 
 async function loadHistory() {
   history.value = (await api.get('/competency/profiles')).data.data || []
   if (history.value.length) {
     profile.value = history.value[history.value.length - 1]
+    if (!evidence.value.length && Array.isArray(profile.value.evidence)) {
+      evidence.value = profile.value.evidence
+    }
     if (history.value.length >= 2) {
       compareFrom.value = history.value[0].version_no
       compareTo.value = history.value[history.value.length - 1].version_no
@@ -118,6 +152,14 @@ async function compareVersions() {
     })
   ).data.data
 }
+
+onMounted(async () => {
+  try {
+    await loadHistory()
+  } catch {
+    // 首次尚未生成画像或离线单测环境静默跳过
+  }
+})
 </script>
 
 <template>
@@ -125,15 +167,16 @@ async function compareVersions() {
     <div class="head">
       <div>
         <h2>能力画像与证据</h2>
-        <p class="sub">上传简历（支持 PDF / DOCX / MD / TXT，DeepSeek 自动抽取结构化经历）后先核对草稿，只有明确确认的条目才会成为能力证据。</p>
+        <p class="sub">上传简历（支持 PDF / DOCX / MD / TXT，DeepSeek 自动抽取结构化经历）后逐条或批量核对确认，确认后的证据将直接用于五维雷达图与目标岗位能力对照。</p>
       </div>
-      <button type="button" class="secondary" @click="loadHistory">加载历史画像与版本对比</button>
+      <button type="button" class="secondary" @click="loadHistory">刷新历史画像与版本对比</button>
     </div>
 
     <article class="upload-box">
       <input type="file" accept=".pdf,.docx,.txt,.md" @change="upload" />
       <span class="sub">{{ fileName || '未选择任何文件（≤10MB）' }}</span>
       <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="notice" class="ok">{{ notice }}</p>
     </article>
 
     <div v-if="candidates.length" class="draft-head">
@@ -143,22 +186,29 @@ async function compareVersions() {
 
     <article v-for="candidate in candidates" :key="candidate.item_id" class="candidate">
       <div class="cand-top">
-        <strong>{{ candidate.competency_code }}</strong>
+        <strong>{{ competencyLabels[candidate.competency_code] || candidate.competency_code }}（{{ candidate.competency_code }}）</strong>
         <span v-if="candidate.low_confidence" class="warn-tag">低置信度 · 请重点核对</span>
       </div>
       <textarea v-model="candidate.description" data-test="candidate-description" />
       <div class="cand-actions">
+        <label>能力分类
+          <select v-model="candidate.competency_code">
+            <option v-for="(label, code) in competencyLabels" :key="code" :value="code">{{ label }} ({{ code }})</option>
+          </select>
+        </label>
         <label>能力等级（1–4）<input v-model.number="candidate.demonstrated_level" type="number" min="1" max="4" /></label>
         <button data-test="confirm-evidence" @click="confirm(candidate)">确认创建证据</button>
       </div>
     </article>
 
     <article class="panel">
-      <h3>已确认证据</h3>
+      <h3>已确认证据（{{ evidence.length }} 条）</h3>
       <ul v-if="evidence.length">
-        <li v-for="item in evidence" :key="item.item_id">{{ item.competency_code }}（L{{ item.demonstrated_level }}）· {{ item.description }} · 证据 {{ item.item_id }}</li>
+        <li v-for="item in evidence" :key="item.item_id">
+          <strong>{{ competencyLabels[item.competency_code] || item.competency_code }}</strong>（L{{ item.demonstrated_level }}）· {{ item.description }} · 证据 {{ item.item_id }}
+        </li>
       </ul>
-      <p v-else class="sub">尚未确认新的证据条目。</p>
+      <p v-else class="sub">尚未确认新的证据条目。上传并确认简历条目后，目标岗位对照将自动匹配对应能力维度，不再显示“证据不足”。</p>
       <div><button data-test="update-profile" @click="updateProfile">更新能力画像</button></div>
     </article>
 
@@ -200,11 +250,13 @@ async function compareVersions() {
 .wrap { display: grid; gap: 1rem; }
 .head, .draft-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .sub { color: #64748b; }
+.ok { color: #0f766e; font-weight: 700; margin: 0; }
 .upload-box, .panel { padding: 1.25rem; background: white; display: grid; gap: .75rem; }
 .candidate { display: grid; gap: .6rem; padding: 1rem; background: white; }
 .cand-top { display: flex; justify-content: space-between; align-items: center; }
 .warn-tag { padding: .2rem .6rem; border-radius: 999px; background: #fef3c7; color: #b45309; font-size: .8rem; font-weight: 700; }
-.cand-actions { display: flex; gap: 1rem; align-items: end; }
+.cand-actions { display: flex; gap: 1rem; align-items: end; flex-wrap: wrap; }
+.cand-actions label { display: grid; gap: .3rem; }
 .radar-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 1rem; align-items: center; }
 .cmp-row { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .diff-box { padding: .9rem; background: #f8fafc; border-radius: 10px; }

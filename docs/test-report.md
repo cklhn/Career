@@ -5,9 +5,9 @@ Docker Compose 项目：`career-ai-v2`（默认端口 `8081`，与旧版 `career
 
 ## 一、自动化测试结果
 
-- **后端全量测试（`pytest -q -p no:cacheprovider`）**：**137 passed, 0 failed**
-  - 覆盖领域规则单元测试（状态机、权限策略、Gap 匹配、周报聚合、Schema 校验）与全模块 API 集成测试（M1–M10 全链路、幂等激活、幂等打卡、导师授权即时生效与撤权拦截、DeepSeek 客户端与降级兜底）。
-- **前端组件测试（`pnpm test --run`）**：**14 个测试文件，25 passed, 0 failed**
+- **后端全量测试（`pytest -q -p no:cacheprovider`）**：**141 passed, 0 failed**
+  - 覆盖领域规则单元测试、M1–M10 全链路集成测试、学生/导师自主注册与档案自动初始化、简历增量确认与档案技能对照、就业中心与系统管理员 RBAC 强隔离、72 题真实测评库及自定义套卷增删改、DeepSeek 客户端与降级兜底。
+- **前端组件测试（`pnpm test --run`）**：**14 个测试文件，27 passed, 0 failed**
   - 已内置于 `frontend/Dockerfile` 构建阶段，确保每次生产镜像构建均通过全部组件测试。
 - **前端类型检查与生产构建（`vue-tsc -b && vite build`）**：通过，生成完整生产静态资源包。
 - **数据库迁移（Alembic）**：后端容器启动时自动执行 `alembic upgrade head`，数据库处于 `0012_rebuild_v1_schema (head)`，完整构建 16 张核心 PostgreSQL 业务表。

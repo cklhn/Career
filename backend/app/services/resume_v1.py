@@ -146,8 +146,6 @@ class ResumeV1Service:
         self, student_id: int, document_id: int, items: list[dict], trace_id: str
     ) -> ResumeDocumentRecord:
         document = await self.get(student_id, document_id)
-        if document.parse_status == "CONFIRMED":
-            raise BizError("RESUME_STATE_CONFLICT", "已确认简历不能修改", 409)
         for item in items:
             level = item.get("demonstrated_level")
             if level is not None and (level < 1 or level > 5):

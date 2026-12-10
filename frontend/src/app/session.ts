@@ -42,6 +42,20 @@ export const useSessionStore = defineStore('session', {
       const response = await api.post<Result<TokenPair>>('/auth/login', { identifier, password })
       this.applyTokens(response.data.data)
     },
+    async register(payload: {
+      role: 'student' | 'mentor'
+      identifier: string
+      real_name: string
+      password: string
+      verification_value: string
+      college_code?: string
+      major_code?: string
+      grade_level?: string
+      department?: string
+    }) {
+      const response = await api.post<Result<TokenPair>>('/auth/register', payload)
+      this.applyTokens(response.data.data)
+    },
     async logout() {
       const token = localStorage.getItem(REFRESH_KEY) ?? this.refreshToken
       try {

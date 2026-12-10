@@ -23,6 +23,7 @@ class OperationsV1Service:
         profiles=None,
         resumes=None,
         llm_client=None,
+        users=None,
     ) -> None:
         self.repository = repository
         self.planning = planning
@@ -31,6 +32,7 @@ class OperationsV1Service:
         self.profiles = profiles
         self.resumes = resumes
         self.llm_client = llm_client
+        self.users = users
 
     # ---------------- M8 Outcomes, Calendar, Materials & Interview Reviews ----------------
     async def create_outcome(
@@ -460,7 +462,7 @@ class OperationsV1Service:
         return await self.repository.list_dicts(dict_type)
 
     async def publish_dict(self, role: str, actor_id: int, payload: dict, trace_id: str) -> dict:
-        self._admin(role)
+        self._system_admin(role)
         item = await self.repository.publish_dict(payload)
         await self._audit(
             actor_id, role, "M10", "DICT_PUBLISH", "sys_dict", item["dict_id"], trace_id
@@ -480,7 +482,7 @@ class OperationsV1Service:
         return item
 
     async def get_ai_config(self, role: str) -> dict:
-        self._admin(role)
+        self._system_admin(role)
         if self.llm_client is None:
             return {"configured": False, "provider": "DeepSeek", "api_key_masked": ""}
         return self.llm_client.masked_config()
@@ -488,7 +490,7 @@ class OperationsV1Service:
     async def update_ai_config(
         self, role: str, actor_id: int, payload: dict, trace_id: str
     ) -> dict:
-        self._admin(role)
+        self._system_admin(role)
         if self.llm_client is None:
             raise BizError("AI_CLIENT_UNAVAILABLE", "模型客户端未初始化", 500)
         self.llm_client.update_runtime(**payload)
@@ -496,12 +498,59 @@ class OperationsV1Service:
         return self.llm_client.masked_config()
 
     async def test_ai_config(self, role: str, actor_id: int, trace_id: str) -> dict:
-        self._admin(role)
+        self._system_admin(role)
         if self.llm_client is None:
             return {"ok": False, "message": "模型客户端未初始化"}
         result = await self.llm_client.test_connection()
         await self._audit(actor_id, role, "M10", "AI_CONFIG_TEST", "ai_config", 0, trace_id)
         return result
+
+    async def list_users(self, role: str) -> list[dict]:
+        self._system_admin(role)
+        if self.users is None or not hasattr(self.users, "list_users"):
+            return []
+        records = await self.users.list_users()
+        return [
+            {
+                "user_id": u.id,
+                "login_name": u.identifier,
+                "real_name": u.real_name,
+                "role_code": u.role.value,
+                "department": u.department,
+                "account_status": u.account_status,
+                "failed_login_count": u.failed_login_count,
+                "last_login_at": u.last_login_at,
+            }
+            for u in records
+        ]
+
+    async def update_user_status(
+        self, role: str, actor_id: int, target_user_id: int, account_status: str, trace_id: str
+    ) -> dict:
+        self._system_admin(role)
+        if self.users is None:
+            raise BizError("USER_STORE_UNAVAILABLE", "用户仓储未初始化", 500)
+        if target_user_id == actor_id and account_status != "ACTIVE":
+            raise BizError("CANNOT_DISABLE_SELF", "不能停用当前正在登录的系统管理员账号", 422)
+        user = await self.users.get_by_id(target_user_id)
+        if user is None:
+            raise BizError("USER_NOT_FOUND", "用户不存在", 404)
+        user.account_status = account_status
+        user.is_active = account_status == "ACTIVE"
+        if account_status == "ACTIVE":
+            user.failed_login_count = 0
+            user.locked_until = None
+        await self.users.save(user)
+        await self._audit(
+            actor_id, role, "M1", "USER_STATUS_UPDATE", "sys_user", target_user_id, trace_id
+        )
+        return {
+            "user_id": user.id,
+            "login_name": user.identifier,
+            "real_name": user.real_name,
+            "role_code": user.role.value,
+            "account_status": user.account_status,
+        }
 
     async def _mentor_access(self, mentor_id: int, student_id: int) -> None:
         allowed = await self.relations.can_access(
@@ -559,3 +608,8 @@ class OperationsV1Service:
     def _admin(role: str) -> None:
         if role not in {"employment_admin", "system_admin", "admin"}:
             raise ForbiddenError("只有管理员可以访问管理中心")
+
+    @staticmethod
+    def _system_admin(role: str) -> None:
+        if role not in {"system_admin", "admin"}:
+            raise ForbiddenError("该功能仅限系统管理员操作，就业指导中心管理员无权修改系统参数或审计配置")

@@ -2,7 +2,41 @@ from datetime import UTC, datetime
 
 from app.core.errors import BizError, ForbiddenError
 from app.repositories.assessment_v1 import AssessmentDraft, AssessmentV1Repository, ScaleSpec
+from app.seed.assessments import DIMENSION_META
 from app.services.events import EventService
+
+
+def _build_interpretations(scores: dict[str, float], top: list[str]) -> tuple[list[dict], list[str]]:
+    interpretations: list[dict] = []
+    directions: list[str] = []
+    for dim, score in sorted(scores.items(), key=lambda pair: (-pair[1], pair[0])):
+        meta = DIMENSION_META.get(dim)
+        if score >= 75:
+            band = "高倾向"
+        elif score >= 45:
+            band = "中等倾向"
+        else:
+            band = "较低倾向"
+        label = meta["label"] if meta else dim
+        summary = (
+            meta["summary"]
+            if meta
+            else f"你在「{dim}」维度得分为 {score}（{band}），建议结合实际课程与项目体验进一步验证。"
+        )
+        interpretations.append(
+            {
+                "dimension": dim,
+                "label": label,
+                "score": score,
+                "band": band,
+                "summary": summary,
+            }
+        )
+        if dim in top and meta and meta.get("directions"):
+            directions.append(f"{label}：{meta['directions']}")
+    if not directions and top:
+        directions.append(f"优势维度为 {'、'.join(top)}，建议优先在目标库检索与之契合的岗位或升学方向。")
+    return interpretations, directions
 
 
 class AssessmentV1Service:
@@ -19,6 +53,104 @@ class AssessmentV1Service:
             raise BizError("SCALE_NOT_FOUND", "量表不存在或未发布", 404)
         return scale
 
+    # ---------------- Admin Custom Scale Management ----------------
+    async def list_admin_scales(self, role: str) -> list[ScaleSpec]:
+        self._system_admin(role)
+        return await self.repository.list_all_scales()
+
+    async def create_scale(
+        self, role: str, actor_id: int, payload: dict, trace_id: str
+    ) -> ScaleSpec:
+        self._system_admin(role)
+        code = payload["code"].strip().upper()
+        existing = await self.repository.list_all_scales()
+        if any(item.code.upper() == code and item.status == "ACTIVE" for item in existing):
+            raise BizError("SCALE_CODE_CONFLICT", f"套卷编码 {code} 已存在，请更换编码", 409)
+        questions = payload.get("questions") or []
+        if not questions:
+            raise BizError("SCALE_QUESTIONS_EMPTY", "测评套卷至少需要包含 1 道题目", 422)
+        created = await self.repository.create_scale(
+            code=code,
+            name=payload["name"].strip(),
+            kind=payload.get("kind", "custom").strip() or "custom",
+            description=(payload.get("description") or "").strip(),
+            questions=questions,
+            scoring_rule={"version": "1.0", "method": "LIKERT"},
+        )
+        await self.events.record(
+            event_type="AUDIT",
+            actor_id=actor_id,
+            actor_role=role,
+            module_code="M10",
+            action_code="SCALE_CREATE",
+            biz_type="sys_dict",
+            biz_id=created.scale_dict_id,
+            trace_id=trace_id,
+            after_data={
+                "code": created.code,
+                "name": created.name,
+                "item_count": len(created.questions),
+            },
+        )
+        return created
+
+    async def update_scale(
+        self, role: str, actor_id: int, scale_dict_id: int, payload: dict, trace_id: str
+    ) -> ScaleSpec:
+        self._system_admin(role)
+        if "questions" in payload and payload["questions"] is not None:
+            if len(payload["questions"]) == 0:
+                raise BizError("SCALE_QUESTIONS_EMPTY", "测评套卷至少需要保留 1 道题目", 422)
+        updated = await self.repository.update_scale(
+            scale_dict_id,
+            name=payload.get("name"),
+            kind=payload.get("kind"),
+            description=payload.get("description"),
+            questions=payload.get("questions"),
+            status=payload.get("status"),
+            change_note=payload.get("change_note"),
+        )
+        if updated is None:
+            raise BizError("SCALE_NOT_FOUND", "量表不存在", 404)
+        await self.events.record(
+            event_type="AUDIT",
+            actor_id=actor_id,
+            actor_role=role,
+            module_code="M10",
+            action_code="SCALE_UPDATE",
+            biz_type="sys_dict",
+            biz_id=updated.scale_dict_id,
+            trace_id=trace_id,
+            after_data={
+                "name": updated.name,
+                "version": updated.version,
+                "status": updated.status,
+                "item_count": len(updated.questions),
+            },
+        )
+        return updated
+
+    async def delete_scale(
+        self, role: str, actor_id: int, scale_dict_id: int, trace_id: str
+    ) -> dict:
+        self._system_admin(role)
+        result = await self.repository.delete_scale(scale_dict_id)
+        if result is None:
+            raise BizError("SCALE_NOT_FOUND", "量表不存在", 404)
+        await self.events.record(
+            event_type="AUDIT",
+            actor_id=actor_id,
+            actor_role=role,
+            module_code="M10",
+            action_code="SCALE_DELETE",
+            biz_type="sys_dict",
+            biz_id=scale_dict_id,
+            trace_id=trace_id,
+            after_data=result,
+        )
+        return result
+
+    # ---------------- Student Assessment Taking & Reports ----------------
     async def start(self, student_id: int, scale_dict_id: int) -> AssessmentDraft:
         return await self.repository.start(student_id, await self.get_scale(scale_dict_id))
 
@@ -65,7 +197,8 @@ class AssessmentV1Service:
         if record.record_status == "SUBMITTED":
             return record
         scale = await self.get_scale(record.scale_dict_id)
-        if len(record.answers) != len(scale.questions):
+        valid_ids = {str(item["id"]) for item in scale.questions}
+        if not valid_ids.issubset(set(record.answers)):
             raise BizError("ASSESSMENT_INCOMPLETE", "请完成全部题目后再提交", 422)
         totals: dict[str, list[int]] = {}
         for item in scale.questions:
@@ -78,14 +211,23 @@ class AssessmentV1Service:
             for name, values in totals.items()
         }
         top = sorted(scores, key=lambda name: (-scores[name], name))[:3]
+        interpretations, directions = _build_interpretations(scores, top)
         record.record_status = "SUBMITTED"
         record.dimension_scores = scores
         record.report_snapshot = {
+            "scale_name": scale.name,
+            "scale_kind": scale.kind,
             "dimension_scores": scores,
             "top_dimensions": top,
+            "dimension_interpretations": interpretations,
+            "career_directions": directions,
+            "planning_impact_summary": (
+                f"本次《{scale.name}》结果（优势倾向：{'、'.join(top)}）已自动同步至你的生涯画像，"
+                "将在「目标库对照」中呈现兴趣/价值观契合度，并在「DeepSeek 智能规划与 AI 对话」中作为个性化任务设计依据。"
+            ),
             "scale_version": scale.version,
             "scoring_version": scale.scoring_rule.get("version", "1.0"),
-            "interpretation_version": "1.0",
+            "interpretation_version": "2.0",
             "disclaimer": "结果用于自我探索，不代表能力，也不构成职业结论。",
             "data_date": datetime.now(UTC).date().isoformat(),
         }
@@ -156,3 +298,8 @@ class AssessmentV1Service:
         if record is None or record.student_id != student_id:
             raise ForbiddenError("无权访问该测评记录")
         return record
+
+    @staticmethod
+    def _system_admin(role: str) -> None:
+        if role not in {"system_admin", "admin"}:
+            raise ForbiddenError("仅系统管理员有权新增、编辑或删减测评套卷")

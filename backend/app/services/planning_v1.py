@@ -10,6 +10,7 @@ from app.core.errors import BizError
 from app.repositories.planning_v1 import GoalData, PlanData, RunData, TaskData
 from app.repositories.target_v1 import TargetV1Repository
 from app.services.events import EventService
+from app.services.target_v1 import infer_competencies_from_skills
 
 
 class PlanningV1Service:
@@ -22,6 +23,7 @@ class PlanningV1Service:
         agent: CareerAgentOrchestrator | None = None,
         profiles=None,
         resumes=None,
+        assessments=None,
     ) -> None:
         self.repository = repository
         self.targets = targets
@@ -29,6 +31,7 @@ class PlanningV1Service:
         self.agent = agent
         self.profiles = profiles
         self.resumes = resumes
+        self.assessments = assessments
 
     # ---------------- M5 Goals ----------------
     async def create_goal(self, student_id: int, payload: dict, role: str, trace_id: str) -> dict:
@@ -96,20 +99,45 @@ class PlanningV1Service:
     # ---------------- M5 Agent Planning & Replan ----------------
     def _build_tools(self) -> ToolRegistry:
         async def read_profile(q: ToolQuery) -> dict | None:
-            if self.profiles is None or q.student_id is None:
+            if q.student_id is None:
                 return None
-            prof = await self.profiles.get(q.student_id)
-            if prof is None:
-                return None
-            return {
-                "college_code": prof.college_code,
-                "major_code": prof.major_code,
-                "grade_level": prof.grade_level,
-                "available_hours": prof.available_hours,
-                "skills": prof.skills,
-                "career_preference": prof.career_preference,
-                "constraints": prof.constraints,
-            }
+            result: dict[str, Any] = {}
+            if self.profiles is not None:
+                prof = await self.profiles.get(q.student_id)
+                if prof is not None:
+                    result.update(
+                        {
+                            "college_code": prof.college_code,
+                            "major_code": prof.major_code,
+                            "grade_level": prof.grade_level,
+                            "available_hours": prof.available_hours,
+                            "skills": prof.skills,
+                            "career_preference": prof.career_preference,
+                            "constraints": prof.constraints,
+                        }
+                    )
+            if self.assessments is not None:
+                records = await self.assessments.list_for_student(q.student_id)
+                submitted = [r for r in records if r.record_status == "SUBMITTED"]
+                if submitted:
+                    seen_scales: set[int] = set()
+                    summaries: list[dict[str, Any]] = []
+                    for rec in submitted:
+                        if rec.scale_dict_id in seen_scales:
+                            continue
+                        seen_scales.add(rec.scale_dict_id)
+                        snap = rec.report_snapshot or {}
+                        summaries.append(
+                            {
+                                "scale_name": snap.get("scale_name") or f"量表#{rec.scale_dict_id}",
+                                "scale_kind": snap.get("scale_kind") or "",
+                                "top_dimensions": snap.get("top_dimensions") or [],
+                                "dimension_scores": rec.dimension_scores,
+                                "student_feedback": rec.student_feedback,
+                            }
+                        )
+                    result["assessment_summary"] = summaries
+            return result or None
 
         async def read_goal(q: ToolQuery) -> dict | None:
             if q.student_id is None or q.goal_id is None:
@@ -170,6 +198,23 @@ class PlanningV1Service:
                         evidence_levels[code] = max(
                             evidence_levels.get(code, 0), int(ev.get("demonstrated_level") or 1)
                         )
+            for doc in await self.resumes.list_documents(student_id):
+                if doc.parse_status != "CONFIRMED":
+                    continue
+                for item in doc.parsed_items:
+                    if not item.get("confirmed") or item.get("demonstrated_level") is None:
+                        continue
+                    code = item.get("competency_code")
+                    if code:
+                        evidence_levels[code] = max(
+                            evidence_levels.get(code, 0), int(item["demonstrated_level"])
+                        )
+        if self.profiles is not None:
+            student_prof = await self.profiles.get(student_id)
+            if student_prof is not None and student_prof.skills:
+                for code, (lvl, _src) in infer_competencies_from_skills(student_prof.skills).items():
+                    if code not in evidence_levels:
+                        evidence_levels[code] = lvl
         gap_items: list[dict] = []
         for req in (target_dict or {}).get("requirements") or []:
             code = req.get("code", "")

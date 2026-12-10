@@ -27,6 +27,7 @@ class UserRecord:
     last_login_at: datetime | None = None
     last_login_ip: str | None = None
     recovery_hash: str | None = None
+    department: str | None = None
 
 
 @dataclass(slots=True)
@@ -56,8 +57,17 @@ class InMemoryUserRepository:
         self._refresh_sessions: dict[str, RefreshSession] = {}
 
     def add(self, user: UserRecord) -> None:
+        if user.id is None or (isinstance(user.id, int) and user.id <= 0):
+            next_id = max(
+                (uid for uid in self._users_by_id if isinstance(uid, int)),
+                default=2000,
+            ) + 1
+            user.id = next_id
         self._users_by_id[user.id] = user
         self._users_by_identifier[user.identifier] = user
+
+    async def list_users(self) -> list[UserRecord]:
+        return list(self._users_by_id.values())
 
     async def get_by_identifier(self, identifier: str) -> UserRecord | None:
         return self._users_by_identifier.get(identifier)
@@ -166,11 +176,25 @@ class V1SqlAlchemyUserRepository:
             return None
         return _v1_to_record(await self.session.get(SysUser, user_id))
 
+    async def list_users(self) -> list[UserRecord]:
+        rows = (
+            await self.session.scalars(
+                select(SysUser)
+                .where(SysUser.deleted_at.is_(None))
+                .order_by(SysUser.user_id.desc())
+            )
+        ).all()
+        return [rec for row in rows if (rec := _v1_to_record(row)) is not None]
+
     async def save(self, user: UserRecord) -> None:
-        model = await self.session.get(SysUser, user.id) if isinstance(user.id, int) else None
+        model = (
+            await self.session.get(SysUser, user.id)
+            if isinstance(user.id, int) and user.id > 0
+            else None
+        )
         if model is None:
             model = SysUser(
-                user_id=user.id if isinstance(user.id, int) else None,
+                user_id=user.id if isinstance(user.id, int) and user.id > 0 else None,
                 login_name=user.identifier,
                 password_hash=user.password_hash,
                 role_code=user.role.value.upper(),
@@ -182,6 +206,7 @@ class V1SqlAlchemyUserRepository:
         model.real_name = user.real_name or user.identifier
         model.account_status = user.account_status
         model.employee_no = user.employee_no
+        model.department = user.department
         model.failed_count = user.failed_login_count
         model.locked_until = user.locked_until
         model.last_login_at = user.last_login_at
@@ -291,4 +316,5 @@ def _v1_to_record(model: SysUser | None) -> UserRecord | None:
         last_login_at=model.last_login_at,
         last_login_ip=model.last_login_ip,
         recovery_hash=(model.notification_pref or {}).get("password_recovery_hash"),
+        department=model.department,
     )

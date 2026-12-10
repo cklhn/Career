@@ -376,3 +376,253 @@ async def test_deepseek_orchestrator_uses_llm_and_enforces_whitelist_tools() -> 
     registry = ToolRegistry({})
     with pytest.raises(PermissionError):
         await registry.invoke("drop_database", {})
+
+
+def test_student_and_mentor_registration_and_auto_profile() -> None:
+    client, _ = _client()
+    stu = client.post(
+        "/api/auth/register",
+        json={
+            "role": "student",
+            "identifier": "20269901",
+            "real_name": "张三",
+            "password": "Career!2026",
+            "verification_value": "2005-05-01",
+            "college_code": "CS",
+            "major_code": "AI",
+            "grade_level": "大三",
+        },
+    )
+    assert stu.status_code == 201
+    stu_token = stu.json()["data"]["access_token"]
+    prof = client.get(
+        "/api/students/me/profile", headers={"Authorization": f"Bearer {stu_token}"}
+    )
+    assert prof.status_code == 200
+    assert prof.json()["data"]["student_no"] == "20269901"
+    assert prof.json()["data"]["major_code"] == "AI"
+
+    # Duplicate rejected
+    dup = client.post(
+        "/api/auth/register",
+        json={
+            "role": "student",
+            "identifier": "20269901",
+            "real_name": "张三",
+            "password": "Career!2026",
+            "verification_value": "2005-05-01",
+        },
+    )
+    assert dup.status_code == 409
+
+    # Mentor self-registration
+    mentor = client.post(
+        "/api/auth/register",
+        json={
+            "role": "mentor",
+            "identifier": "T20269901",
+            "real_name": "李导师",
+            "password": "Mentor!2026",
+            "verification_value": "M-9901",
+            "department": "计算机学院",
+        },
+    )
+    assert mentor.status_code == 201
+    mentor_token = mentor.json()["data"]["access_token"]
+    students = client.get(
+        "/api/mentor/students", headers={"Authorization": f"Bearer {mentor_token}"}
+    )
+    assert students.status_code == 200
+
+    # Admin registration forbidden by schema validation
+    bad_role = client.post(
+        "/api/auth/register",
+        json={
+            "role": "system_admin",
+            "identifier": "eviladmin",
+            "real_name": "越权",
+            "password": "Career!2026",
+            "verification_value": "1234",
+        },
+    )
+    assert bad_role.status_code == 422
+
+
+def test_incremental_resume_confirm_and_profile_skill_gap_compare() -> None:
+    client, headers = _client()
+    # Update student profile skills (matching ProfilePage.vue format)
+    prof_up = client.put(
+        "/api/students/me/profile",
+        headers=headers["student"],
+        json={
+            "skills": [
+                {"name": "Python", "level": 3},
+                {"name": "产品需求分析", "level": 2},
+            ]
+        },
+    )
+    assert prof_up.status_code == 200
+    # Upload resume with multiple keywords and confirm incrementally (no 409 on 2nd confirm!)
+    up = client.post(
+        "/api/resumes",
+        headers=headers["student"],
+        files={"file": ("multi.md", "# 经历\nPython 后端开发与 SQL 数据分析及项目协作".encode("utf-8"), "text/markdown")},
+    )
+    assert up.status_code == 201
+    doc = up.json()["data"]
+    items = doc["parsed_items"]
+    assert len(items) >= 2
+    first_batch = [{**items[0], "demonstrated_level": 3, "confirmed": True}, *items[1:]]
+    assert client.put(
+        f"/api/resumes/{doc['document_id']}/items",
+        headers=headers["student"],
+        json={"items": first_batch},
+    ).status_code == 200
+    assert client.post(
+        f"/api/resumes/{doc['document_id']}/confirm", headers=headers["student"]
+    ).status_code == 200
+
+    # Confirm 2nd item on the same document (previously 409!)
+    second_batch = [{**it, "demonstrated_level": 3, "confirmed": True} for it in items]
+    assert client.put(
+        f"/api/resumes/{doc['document_id']}/items",
+        headers=headers["student"],
+        json={"items": second_batch},
+    ).status_code == 200
+    assert client.post(
+        f"/api/resumes/{doc['document_id']}/confirm", headers=headers["student"]
+    ).status_code == 200
+
+    # Target compare reflects confirmed resume & profile skills with Chinese names
+    targets = client.get("/api/targets", headers=headers["student"]).json()["data"]["items"]
+    ids = [t["target_id"] for t in targets[:3]]
+    cmp = client.get(
+        "/api/targets/compare",
+        headers=headers["student"],
+        params=[("target_ids", tid) for tid in ids],
+    )
+    assert cmp.status_code == 200
+    all_reqs = [req for t in cmp.json()["data"] for req in t["requirements"]]
+    assert any(r["code"] == "programming" and r["status"] == "SATISFIED" for r in all_reqs)
+    assert any(r["code"] == "product_requirements" and r["current_level"] == 2 for r in all_reqs)
+    assert all(r.get("name") for r in all_reqs)
+
+
+def test_employment_admin_vs_system_admin_rbac_isolation() -> None:
+    client, headers = _client()
+    # Employment admin can view dashboard & export CSV
+    assert client.get("/api/admin/dashboard", headers=headers["employment"]).status_code == 200
+    assert client.get("/api/admin/export/students.csv", headers=headers["employment"]).status_code == 200
+    # Employment admin CANNOT access system-admin-only endpoints
+    assert client.get("/api/admin/ai-config", headers=headers["employment"]).status_code == 403
+    assert client.get("/api/audit-events", headers=headers["employment"]).status_code == 403
+    assert client.get("/api/admin/users", headers=headers["employment"]).status_code == 403
+    assert client.get("/api/admin/scales", headers=headers["employment"]).status_code == 403
+    assert (
+        client.post(
+            "/api/admin/dict",
+            headers=headers["employment"],
+            json={"dict_type": "COLLEGE", "item_code": "LAW", "item_name": "法学院"},
+        ).status_code
+        == 403
+    )
+
+    # System admin CAN access users, audit, AI config, and scales
+    users = client.get("/api/admin/users", headers=headers["admin"])
+    assert users.status_code == 200
+    assert users.json()["data"]["total"] >= 4
+    assert client.get("/api/audit-events", headers=headers["admin"]).status_code == 200
+    assert client.get("/api/admin/ai-config", headers=headers["admin"]).status_code == 200
+
+
+def test_assessment_real_questions_custom_scale_crud_and_linkage() -> None:
+    client, headers = _client()
+    # Built-in scales use real scenario prompts (no boilerplate placeholder)
+    scales = client.get("/api/scales", headers=headers["student"]).json()["data"]
+    assert len(scales) >= 3
+    first_detail = client.get(
+        f"/api/scales/{scales[0]['scale_dict_id']}", headers=headers["student"]
+    ).json()["data"]
+    assert all("我重视或愿意探索" not in q["prompt"] for q in first_detail["questions"])
+
+    # System admin creates a custom scale
+    created = client.post(
+        "/api/admin/scales",
+        headers=headers["admin"],
+        json={
+            "code": "CUSTOM_DEV",
+            "name": "工程准备度自测",
+            "kind": "custom",
+            "description": "面向工科学生的求职准备自测",
+            "questions": [
+                {"dimension": "代码规范", "prompt": "我习惯为关键功能编写自动化单元测试。"},
+                {"dimension": "系统设计", "prompt": "我能画出常用 Web 系统的完整架构与数据流图。"},
+            ],
+        },
+    )
+    assert created.status_code == 201
+    scale_id = created.json()["data"]["scale_dict_id"]
+
+    # Edit scale: add 1 question -> version bumps 1.0 -> 1.1
+    updated = client.put(
+        f"/api/admin/scales/{scale_id}",
+        headers=headers["admin"],
+        json={
+            "name": "工程准备度专项自测",
+            "questions": [
+                {"dimension": "代码规范", "prompt": "我习惯为关键功能编写自动化单元测试。"},
+                {"dimension": "系统设计", "prompt": "我能画出常用 Web 系统的完整架构与数据流图。"},
+                {"dimension": "复盘能力", "prompt": "面试或项目结束后我总会形成书面复盘总结。"},
+            ],
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["data"]["version"] == "1.1"
+    assert updated.json()["data"]["item_count"] == 3
+
+    # Student completes the custom scale and receives rich report
+    stu_scale = client.get(f"/api/scales/{scale_id}", headers=headers["student"]).json()["data"]
+    rec = client.post(
+        "/api/assessments", headers=headers["student"], json={"scale_dict_id": scale_id}
+    ).json()["data"]
+    client.put(
+        f"/api/assessments/{rec['record_id']}/answers",
+        headers=headers["student"],
+        json={"answers": {q["id"]: 5 for q in stu_scale["questions"]}},
+    )
+    client.post(
+        f"/api/assessments/{rec['record_id']}/submit",
+        headers={**headers["student"], "Idempotency-Key": "custom-scale-sub-1"},
+    )
+    rep = client.get(
+        f"/api/assessments/{rec['record_id']}/report", headers=headers["student"]
+    ).json()["data"]
+    assert rep["dimension_interpretations"]
+    assert rep["career_directions"]
+    assert "自动同步" in rep["planning_impact_summary"]
+
+    # Deleting a scale that has historical submissions soft-archives it without losing reports
+    deleted = client.delete(f"/api/admin/scales/{scale_id}", headers=headers["admin"])
+    assert deleted.status_code == 200
+    assert deleted.json()["data"]["archived"] is True
+    active_ids = [s["scale_dict_id"] for s in client.get("/api/scales", headers=headers["student"]).json()["data"]]
+    assert scale_id not in active_ids
+    assert (
+        client.get(f"/api/assessments/{rec['record_id']}/report", headers=headers["student"]).status_code
+        == 200
+    )
+
+    # Deleting an unused scale removes it completely
+    unused = client.post(
+        "/api/admin/scales",
+        headers=headers["admin"],
+        json={
+            "code": "TEMP_SCALE",
+            "name": "临时测试卷",
+            "kind": "custom",
+            "questions": [{"dimension": "测试", "prompt": "这是一道临时测试题。"}],
+        },
+    ).json()["data"]["scale_dict_id"]
+    hard_del = client.delete(f"/api/admin/scales/{unused}", headers=headers["admin"])
+    assert hard_del.status_code == 200
+    assert hard_del.json()["data"]["archived"] is False

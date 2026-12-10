@@ -16,8 +16,8 @@ async def list_audit_events(
     user: Annotated[CurrentUser, Depends(current_user)],
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> Result[list[AuditEventResponse]]:
-    if user.role_code not in {"system_admin", "admin", "employment_admin"}:
-        raise ForbiddenError("无权查询审计事件")
+    if user.role_code not in {"system_admin", "admin"}:
+        raise ForbiddenError("仅系统管理员有权查询安全审计日志")
     events = await request.app.state.event_service.list_recent(limit)
     data = [
         AuditEventResponse(

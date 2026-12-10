@@ -1,14 +1,27 @@
 <script setup lang="ts">
+import { getActivePinia } from 'pinia'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../../app/http'
+import { useSessionStore } from '../../app/session'
 import EChartBox from '../../components/EChartBox.vue'
 
-const tab = ref<'dashboard' | 'targets' | 'mentors' | 'config' | 'audit'>('dashboard')
+type TabKey = 'dashboard' | 'targets' | 'mentors' | 'warnings' | 'scales' | 'users' | 'config' | 'audit'
+
+const role = computed(() => {
+  if (getActivePinia()) {
+    return useSessionStore().role || 'employment_admin'
+  }
+  return 'employment_admin'
+})
+const isSystemAdmin = computed(() => role.value === 'system_admin' || role.value === 'admin')
+
+const tab = ref<TabKey>('dashboard')
 const data = ref<any>({})
 const exported = ref<any[]>([])
 const notice = ref('')
+const errorMsg = ref('')
 
-// Tab 2: targets
+// Employment Admin: targets
 const targets = ref<any[]>([])
 const targetForm = reactive({
   target_type: 'POSITION',
@@ -22,20 +35,40 @@ const targetForm = reactive({
   required_level: 3,
 })
 
-// Tab 3: mentor relations
+// Employment Admin: mentor relations
 const relations = ref<any[]>([])
 const relForm = reactive({ mentor_id: 1002, student_id: 1001, valid_to: '2027-12-31', purpose: '就业指导中心分配' })
 
-// Tab 4: dicts, warning rules & DeepSeek AI config
-const dicts = ref<any[]>([])
+// Employment Admin: warning rules
 const warningRules = ref<any[]>([])
+
+// System Admin: custom assessment scales CRUD
+interface ScaleQuestion { id?: string; dimension: string; prompt: string; reverse: boolean }
+const scales = ref<any[]>([])
+const editingScaleId = ref<number | null>(null)
+const scaleForm = reactive({
+  code: '',
+  name: '',
+  kind: 'custom',
+  description: '',
+  questions: [
+    { dimension: '技术深度', prompt: '我愿意持续投入时间钻研计算机底层原理与系统设计。', reverse: false },
+    { dimension: '工程实践', prompt: '我乐于通过真实项目、代码开源与工程部署检验学习成果。', reverse: false },
+  ] as ScaleQuestion[],
+})
+
+// System Admin: user account governance
+const users = ref<any[]>([])
+
+// System Admin: dicts & DeepSeek AI config
+const dicts = ref<any[]>([])
 const newDict = reactive({ dict_type: 'COLLEGE', item_code: '', item_name: '', change_note: '' })
 const aiConfig = ref<any>({})
 const aiEdit = reactive({ base_url: '', model_name: '', temperature: 0.3, max_tokens: 2048, timeout_seconds: 45, api_key: '' })
 const aiTestResult = ref<any>(null)
 const testingAi = ref(false)
 
-// Tab 5: audits
+// System Admin: audits
 const audits = ref<any[]>([])
 
 const definitions = [
@@ -70,9 +103,33 @@ const distributionOption = computed(() => {
   }
 })
 
+const roleLabels: Record<string, string> = {
+  student: '学生',
+  mentor: '职业导师',
+  counselor: '辅导员',
+  employment_admin: '就业中心管理员',
+  system_admin: '系统管理员',
+  admin: '系统管理员',
+}
+
 onMounted(async () => {
-  data.value = (await api.get('/admin/dashboard')).data.data
+  if (isSystemAdmin.value) {
+    await openScales()
+  } else {
+    data.value = (await api.get('/admin/dashboard')).data.data
+  }
 })
+
+function clearMsgs() {
+  notice.value = ''
+  errorMsg.value = ''
+}
+
+async function openDashboard() {
+  tab.value = 'dashboard'
+  clearMsgs()
+  data.value = (await api.get('/admin/dashboard')).data.data
+}
 
 async function exportStudents() {
   exported.value = (await api.get('/admin/export/students')).data.data.items
@@ -90,7 +147,7 @@ async function downloadCsv() {
 
 async function openTargets() {
   tab.value = 'targets'
-  notice.value = ''
+  clearMsgs()
   targets.value = (await api.get('/targets')).data.data.items || []
 }
 
@@ -123,7 +180,7 @@ async function setTargetStatus(targetId: number, status: 'PUBLISHED' | 'EXPIRED'
 
 async function openMentors() {
   tab.value = 'mentors'
-  notice.value = ''
+  clearMsgs()
   relations.value = (await api.get('/mentor-relations')).data.data || []
 }
 
@@ -142,13 +199,148 @@ async function assignMentor() {
   await openMentors()
 }
 
+async function openWarnings() {
+  tab.value = 'warnings'
+  clearMsgs()
+  const dictRes = await api.get('/admin/dict', { params: { dict_type: 'WARNING_RULE' } })
+  warningRules.value = dictRes.data.data.items || []
+}
+
+async function toggleRule(rule: any) {
+  const next = rule.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
+  await api.put(`/admin/warning-rules/${rule.dict_id}`, { status: next })
+  notice.value = `预警规则「${rule.item_name}」已切换为 ${next}`
+  await openWarnings()
+}
+
+// ---------------- System Admin: Custom Scale Management ----------------
+async function openScales() {
+  tab.value = 'scales'
+  clearMsgs()
+  scales.value = (await api.get('/admin/scales')).data.data.items || []
+}
+
+function resetScaleForm() {
+  editingScaleId.value = null
+  scaleForm.code = ''
+  scaleForm.name = ''
+  scaleForm.kind = 'custom'
+  scaleForm.description = ''
+  scaleForm.questions = [
+    { dimension: '专业探索', prompt: '我乐于主动了解目标行业的核心技术或业务发展趋势。', reverse: false },
+    { dimension: '实践执行', prompt: '我能将阶段目标拆解为每周可执行的具体任务并按期复盘。', reverse: false },
+  ]
+}
+
+function startEditScale(s: any) {
+  clearMsgs()
+  editingScaleId.value = s.scale_dict_id
+  scaleForm.code = s.code
+  scaleForm.name = s.name
+  scaleForm.kind = s.kind || 'custom'
+  scaleForm.description = s.description || ''
+  scaleForm.questions = (s.questions || []).map((q: any) => ({
+    id: q.id,
+    dimension: q.dimension,
+    prompt: q.prompt,
+    reverse: Boolean(q.reverse),
+  }))
+}
+
+function addQuestionRow() {
+  scaleForm.questions.push({ dimension: '综合素质', prompt: '', reverse: false })
+}
+
+function removeQuestionRow(index: number) {
+  if (scaleForm.questions.length <= 1) {
+    errorMsg.value = '每套量表至少保留 1 道题目'
+    return
+  }
+  scaleForm.questions.splice(index, 1)
+}
+
+async function saveScale() {
+  clearMsgs()
+  const validQs = scaleForm.questions
+    .map((q) => ({ ...q, dimension: q.dimension.trim(), prompt: q.prompt.trim() }))
+    .filter((q) => q.dimension && q.prompt)
+  if (!scaleForm.name.trim() || !validQs.length) {
+    errorMsg.value = '请填写套卷名称并至少保留 1 道有效题目'
+    return
+  }
+  try {
+    if (editingScaleId.value !== null) {
+      await api.put(`/admin/scales/${editingScaleId.value}`, {
+        name: scaleForm.name.trim(),
+        kind: scaleForm.kind,
+        description: scaleForm.description.trim(),
+        questions: validQs,
+        change_note: '管理员在线编辑套卷与题目',
+      })
+      notice.value = `套卷「${scaleForm.name}」已更新并自动升级版本号（历史报告快照不受影响）`
+    } else {
+      if (!scaleForm.code.trim()) {
+        errorMsg.value = '新建套卷须填写唯一英文编码（如 TECH_READINESS）'
+        return
+      }
+      await api.post('/admin/scales', {
+        code: scaleForm.code.trim().toUpperCase(),
+        name: scaleForm.name.trim(),
+        kind: scaleForm.kind,
+        description: scaleForm.description.trim(),
+        questions: validQs,
+      })
+      notice.value = `自定义套卷「${scaleForm.name}」已创建并发布至学生端`
+    }
+    resetScaleForm()
+    await openScales()
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || '保存套卷失败，请检查编码格式或题目内容'
+  }
+}
+
+async function toggleScaleStatus(s: any) {
+  clearMsgs()
+  const next = s.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
+  await api.patch(`/admin/scales/${s.scale_dict_id}/status`, { status: next })
+  notice.value = `套卷「${s.name}」已切换为 ${next === 'ACTIVE' ? '启用' : '停用'}`
+  await openScales()
+}
+
+async function deleteScale(s: any) {
+  clearMsgs()
+  const res = (await api.delete(`/admin/scales/${s.scale_dict_id}`)).data
+  if (editingScaleId.value === s.scale_dict_id) resetScaleForm()
+  notice.value = res.message || `套卷「${s.name}」已删除/下架`
+  await openScales()
+}
+
+// ---------------- System Admin: Users ----------------
+async function openUsers() {
+  tab.value = 'users'
+  clearMsgs()
+  users.value = (await api.get('/admin/users')).data.data.items || []
+}
+
+async function toggleUserStatus(u: any) {
+  clearMsgs()
+  const next = u.account_status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
+  try {
+    await api.patch(`/admin/users/${u.user_id}/status`, { account_status: next })
+    notice.value = `账号 ${u.login_name} 已切换为 ${next}`
+    await openUsers()
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || '更新账号状态失败'
+  }
+}
+
+// ---------------- System Admin: AI Config & Dicts ----------------
 async function openConfig() {
   tab.value = 'config'
-  notice.value = ''
+  clearMsgs()
   const [dictRes, aiRes] = await Promise.all([api.get('/admin/dict'), api.get('/admin/ai-config')])
   const all = dictRes.data.data.items || []
-  dicts.value = all.filter((x: any) => x.dict_type !== 'WARNING_RULE')
-  warningRules.value = all.filter((x: any) => x.dict_type === 'WARNING_RULE')
+  dicts.value = all.filter((x: any) => x.dict_type !== 'WARNING_RULE' && x.dict_type !== 'SCALE')
   aiConfig.value = aiRes.data.data || {}
   aiEdit.base_url = aiConfig.value.base_url || ''
   aiEdit.model_name = aiConfig.value.model_name || ''
@@ -169,13 +361,6 @@ async function publishDict() {
   newDict.item_code = ''
   newDict.item_name = ''
   notice.value = '新版本字典项已发布'
-  await openConfig()
-}
-
-async function toggleRule(rule: any) {
-  const next = rule.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
-  await api.put(`/admin/warning-rules/${rule.dict_id}`, { status: next })
-  notice.value = `预警规则「${rule.item_name}」已切换为 ${next}`
   await openConfig()
 }
 
@@ -205,26 +390,39 @@ async function testAi() {
 
 async function openAudit() {
   tab.value = 'audit'
-  notice.value = ''
+  clearMsgs()
   audits.value = (await api.get('/audit-events?limit=50')).data.data || []
 }
 </script>
 
 <template>
   <section class="wrap">
-    <div class="tabs">
-      <button type="button" :class="{ active: tab === 'dashboard' }" @click="tab = 'dashboard'">统计大屏与导出</button>
+    <!-- Role-distinct navigation tabs -->
+    <div v-if="!isSystemAdmin" class="tabs" data-test="employment-tabs">
+      <button type="button" :class="{ active: tab === 'dashboard' }" @click="openDashboard">统计大屏与脱敏导出</button>
       <button type="button" :class="{ active: tab === 'targets' }" @click="openTargets">岗位与院校库维护</button>
       <button type="button" :class="{ active: tab === 'mentors' }" @click="openMentors">导师关系分配</button>
-      <button type="button" :class="{ active: tab === 'config' }" @click="openConfig">字典/预警与 AI 参数</button>
-      <button type="button" :class="{ active: tab === 'audit' }" @click="openAudit">安全审计日志</button>
+      <button type="button" :class="{ active: tab === 'warnings' }" @click="openWarnings">帮扶预警规则</button>
+    </div>
+    <div v-else class="tabs" data-test="system-admin-tabs">
+      <button type="button" data-test="tab-scales" :class="{ active: tab === 'scales' }" @click="openScales">测评套卷管理</button>
+      <button type="button" data-test="tab-users" :class="{ active: tab === 'users' }" @click="openUsers">用户与账号管理</button>
+      <button type="button" data-test="tab-config" :class="{ active: tab === 'config' }" @click="openConfig">AI 参数与数据字典</button>
+      <button type="button" data-test="tab-audit" :class="{ active: tab === 'audit' }" @click="openAudit">安全审计日志</button>
+      <button type="button" data-test="tab-overview" :class="{ active: tab === 'dashboard' }" @click="openDashboard">全站运行概览</button>
     </div>
 
     <p v-if="notice" class="ok">{{ notice }}</p>
+    <p v-if="errorMsg" role="alert" class="err">{{ errorMsg }}</p>
 
+    <!-- Dashboard -->
     <template v-if="tab === 'dashboard'">
       <div class="heading">
-        <div><span>OPERATIONS CENTER</span><h2>管理数据中心</h2><p>{{ data.metrics_definition || '核心运营数据均来自当前业务库。' }}</p></div>
+        <div>
+          <span>{{ isSystemAdmin ? 'SYSTEM OVERVIEW' : 'EMPLOYMENT OPERATIONS CENTER' }}</span>
+          <h2>{{ isSystemAdmin ? '全站业务运行概览' : '就业指导中心数据大屏' }}</h2>
+          <p>{{ data.metrics_definition || '核心运营数据均来自当前业务库，脱敏导出会自动记录安全审计。' }}</p>
+        </div>
         <div class="head-ops">
           <button data-test="export-students" @click="exportStudents">查看脱敏导出</button>
           <button type="button" class="secondary" @click="downloadCsv">下载脱敏 CSV</button>
@@ -253,6 +451,7 @@ async function openAudit() {
       </article>
     </template>
 
+    <!-- Employment Admin: Targets -->
     <template v-else-if="tab === 'targets'">
       <article class="panel">
         <h3>新增目标岗位或升学院校</h3>
@@ -283,6 +482,7 @@ async function openAudit() {
       </article>
     </template>
 
+    <!-- Employment Admin: Mentor Relations -->
     <template v-else-if="tab === 'mentors'">
       <article class="panel">
         <h3>分配导师与学生指导关系</h3>
@@ -305,6 +505,95 @@ async function openAudit() {
       </article>
     </template>
 
+    <!-- Employment Admin: Warning Rules -->
+    <template v-else-if="tab === 'warnings'">
+      <article class="panel">
+        <h3>帮扶提示与进度预警规则配置</h3>
+        <p class="sub">仅基于任务延期、打卡停滞、投递进度等可核验业务事实触发支持提醒，不构成能力或心理判定。</p>
+        <div v-for="rule in warningRules" :key="rule.dict_id" class="list-row">
+          <div>
+            <strong>{{ rule.item_name }}</strong>（<code>{{ rule.item_code }}</code> · {{ rule.status }}）
+            <p class="sub">规则参数：{{ JSON.stringify(rule.extra) }}</p>
+          </div>
+          <button type="button" class="secondary" @click="toggleRule(rule)">{{ rule.status === 'ACTIVE' ? '停用' : '启用' }}</button>
+        </div>
+      </article>
+    </template>
+
+    <!-- System Admin: Custom Assessment Scales CRUD -->
+    <template v-else-if="tab === 'scales'">
+      <article class="panel">
+        <div class="heading">
+          <div>
+            <h3>{{ editingScaleId ? `编辑测评套卷 #${editingScaleId}` : '新增自定义测评套卷' }}</h3>
+            <p class="sub">支持自定义新增测评套卷、随时增删改题目与反向计分；修改或删减已作答套卷不会影响历史报告快照。</p>
+          </div>
+          <button v-if="editingScaleId" type="button" class="secondary" @click="resetScaleForm">切换为新建套卷</button>
+        </div>
+        <div class="grid3">
+          <label>套卷编码（英文唯一）<input v-model="scaleForm.code" data-test="scale-code" :disabled="editingScaleId !== null" placeholder="如 CAREER_READY" /></label>
+          <label>套卷名称<input v-model="scaleForm.name" data-test="scale-name" placeholder="如 求职准备度专项自测" /></label>
+          <label>套卷类别
+            <select v-model="scaleForm.kind">
+              <option value="interest">职业兴趣（interest）</option>
+              <option value="work_values">职业价值观（work_values）</option>
+              <option value="trait">行为风格（trait）</option>
+              <option value="custom">自定义专项（custom）</option>
+            </select>
+          </label>
+          <label class="wide">套卷说明<input v-model="scaleForm.description" placeholder="向学生说明本套卷的适用场景与探索目的" /></label>
+        </div>
+
+        <div class="q-editor">
+          <div class="heading">
+            <h4>题目列表（共 {{ scaleForm.questions.length }} 题）</h4>
+            <button type="button" data-test="add-question" class="secondary" @click="addQuestionRow">+ 新增一道题目</button>
+          </div>
+          <div v-for="(q, idx) in scaleForm.questions" :key="idx" class="q-row">
+            <span class="q-idx">#{{ idx + 1 }}</span>
+            <input v-model="q.dimension" class="dim-input" placeholder="所属维度（如 工程实践）" />
+            <input v-model="q.prompt" class="prompt-input" placeholder="输入具体情境题干描述" />
+            <label class="chk"><input v-model="q.reverse" type="checkbox" />反向计分</label>
+            <button type="button" class="danger" @click="removeQuestionRow(idx)">删除</button>
+          </div>
+        </div>
+        <div>
+          <button type="button" data-test="save-scale" @click="saveScale">{{ editingScaleId ? '保存套卷修改' : '创建并发布套卷' }}</button>
+        </div>
+      </article>
+
+      <article class="panel">
+        <h3>现有测评套卷目录（共 {{ scales.length }} 套）</h3>
+        <div v-for="s in scales" :key="s.scale_dict_id" class="list-row">
+          <div>
+            <strong>{{ s.name }}</strong>（<code>{{ s.code }}</code> · {{ s.kind }} · v{{ s.version }} · {{ s.item_count }} 题 · {{ s.status === 'ACTIVE' ? '已启用' : '已停用/归档' }}）
+            <p class="sub">{{ s.description || '无附加说明' }}</p>
+          </div>
+          <div class="head-ops">
+            <button type="button" class="secondary" @click="startEditScale(s)">编辑题目</button>
+            <button type="button" class="secondary" @click="toggleScaleStatus(s)">{{ s.status === 'ACTIVE' ? '停用' : '启用' }}</button>
+            <button type="button" class="danger" @click="deleteScale(s)">删除套卷</button>
+          </div>
+        </div>
+      </article>
+    </template>
+
+    <!-- System Admin: Users -->
+    <template v-else-if="tab === 'users'">
+      <article class="panel">
+        <h3>全站用户账号与权限状态（共 {{ users.length }} 人）</h3>
+        <p class="sub">可实时查看新注册的学生与导师账号，并执行停用、启用或解锁操作（所有变更写入审计日志）。</p>
+        <div v-for="u in users" :key="u.user_id" class="list-row">
+          <div>
+            <strong>{{ u.real_name }}</strong>（账号 <code>{{ u.login_name }}</code> · {{ roleLabels[u.role_code] || u.role_code }} · 状态 {{ u.account_status }}）
+            <p class="sub">用户 ID #{{ u.user_id }} {{ u.department ? `· 单位 ${u.department}` : '' }} · 连续失败 {{ u.failed_login_count || 0 }} 次</p>
+          </div>
+          <button type="button" class="secondary" @click="toggleUserStatus(u)">{{ u.account_status === 'ACTIVE' ? '停用账号' : '启用/解锁' }}</button>
+        </div>
+      </article>
+    </template>
+
+    <!-- System Admin: AI Config & Dicts -->
     <template v-else-if="tab === 'config'">
       <article class="panel">
         <div class="heading">
@@ -326,18 +615,7 @@ async function openAudit() {
       </article>
 
       <article class="panel">
-        <h3>帮扶提示与预警规则配置</h3>
-        <div v-for="rule in warningRules" :key="rule.dict_id" class="list-row">
-          <div>
-            <strong>{{ rule.item_name }}</strong>（<code>{{ rule.item_code }}</code> · {{ rule.status }}）
-            <p class="sub">规则参数：{{ JSON.stringify(rule.extra) }}</p>
-          </div>
-          <button type="button" class="secondary" @click="toggleRule(rule)">{{ rule.status === 'ACTIVE' ? '停用' : '启用' }}</button>
-        </div>
-      </article>
-
-      <article class="panel">
-        <h3>数据字典与量表版本发布</h3>
+        <h3>数据字典版本发布</h3>
         <div class="grid3">
           <select v-model="newDict.dict_type"><option value="COLLEGE">学院 (COLLEGE)</option><option value="MAJOR">专业 (MAJOR)</option><option value="INDUSTRY">行业 (INDUSTRY)</option><option value="SKILL">技能 (SKILL)</option></select>
           <input v-model="newDict.item_code" placeholder="编码，如 FIN" />
@@ -350,8 +628,9 @@ async function openAudit() {
       </article>
     </template>
 
+    <!-- System Admin: Audit Log -->
     <article v-else class="panel">
-      <h3>安全审计日志（只读脱敏，最近 50 条）</h3>
+      <h3>安全审计日志（仅系统管理员只读可见，最近 50 条）</h3>
       <div v-for="ev in audits" :key="ev.event_id" class="list-row">
         <div>
           <strong>{{ ev.action_code }}</strong> · 模块 {{ ev.module_code || '-' }} · 结果 {{ ev.result }}
@@ -386,11 +665,16 @@ label { display: grid; gap: .35rem; }
 .bar-row { display: grid; grid-template-columns: 90px 1fr 42px; align-items: center; gap: .85rem; margin-top: .75rem; }
 .track { height: 16px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
 .track i { display: block; min-width: 3px; height: 100%; border-radius: inherit; transition: width .35s ease; }
-.list-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .85rem; background: #f8fafc; border-radius: 10px; }
+.list-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .85rem; background: #f8fafc; border-radius: 10px; flex-wrap: wrap; }
 .dict-grid { display: flex; flex-wrap: wrap; gap: .5rem; }
 .dict-chip { padding: .35rem .65rem; background: #eff6ff; color: #1e3a8a; border-radius: 8px; font-size: .85rem; }
+.q-editor { display: grid; gap: .6rem; padding: 1rem; background: #f8fafc; border-radius: 10px; }
+.q-row { display: grid; grid-template-columns: 36px 150px 1fr auto auto; gap: .5rem; align-items: center; }
+.q-idx { font-weight: 700; color: #475569; }
+.chk { display: flex; align-items: center; gap: .3rem; font-size: .85rem; white-space: nowrap; }
 .secondary { background: white; color: #334155; border: 1px solid #cbd5e1; box-shadow: none; }
+.danger { background: #fee2e2; color: #b91c1c; box-shadow: none; }
 .ok { color: #0f766e; font-weight: 700; }
 .err { color: #b91c1c; font-weight: 700; }
-@media (max-width: 960px) { .cards, .grid2, .grid3 { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .cards, .grid2, .grid3, .q-row { grid-template-columns: 1fr; } }
 </style>

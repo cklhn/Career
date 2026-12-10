@@ -97,4 +97,36 @@ describe('登录与会话', () => {
 
     expect(post).toHaveBeenCalledWith('/auth/logout', { refresh_token: 'latest-refresh' })
   })
+
+  it('支持在登录页切换至学生/导师注册并自动保存会话', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      data: {
+        data: {
+          access_token: 'reg-access-1',
+          refresh_token: 'reg-refresh-1',
+          role: 'student',
+          permissions: ['PROFILE_SELF_READ'],
+        },
+      },
+    })
+    const pinia = createPinia()
+    const router = createCareerRouter(createMemoryHistory(), pinia)
+    const wrapper = mount(LoginPage, { global: { plugins: [pinia, router] } })
+
+    await wrapper.get('[data-test="tab-register"]').trigger('click')
+    await wrapper.get('[data-test="reg-identifier"]').setValue('20269999')
+    await wrapper.get('[data-test="reg-name"]').setValue('测试同学')
+    await wrapper.get('[data-test="reg-password"]').setValue('Career!2026')
+    await wrapper.get('[data-test="reg-confirm"]').setValue('Career!2026')
+    await wrapper.get('[data-test="reg-verify"]').setValue('2005-01-01')
+    await wrapper.get('[data-test="register-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(post).toHaveBeenCalledWith('/auth/register', expect.objectContaining({
+      role: 'student',
+      identifier: '20269999',
+      real_name: '测试同学',
+    }))
+    expect(localStorage.getItem('career.access_token')).toBe('reg-access-1')
+  })
 })

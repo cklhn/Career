@@ -2,7 +2,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -138,6 +138,7 @@ async def seed_v1_database(session: AsyncSession) -> dict[str, int]:
                     sort_no=sort_no,
                     extra={
                         "kind": scale.kind,
+                        "description": scale.description,
                         "questions": list(scale.questions),
                         "scoring_rule": scale.scoring_rule,
                     },
@@ -146,6 +147,19 @@ async def seed_v1_database(session: AsyncSession) -> dict[str, int]:
                     is_current=True,
                 )
             )
+        else:
+            old_questions = (existing.extra or {}).get("questions") or []
+            is_legacy_template = any(
+                "我重视或愿意探索" in str(q.get("prompt", "")) for q in old_questions
+            )
+            if is_legacy_template or not (existing.extra or {}).get("description"):
+                existing.item_name = scale.name
+                existing.extra = {
+                    "kind": scale.kind,
+                    "description": scale.description,
+                    "questions": list(scale.questions),
+                    "scoring_rule": scale.scoring_rule,
+                }
     for sort_no, skill in enumerate(DEMO_SKILLS, start=1):
         existing = await session.scalar(
             select(SysDict).where(
@@ -256,6 +270,16 @@ async def seed_v1_database(session: AsyncSession) -> dict[str, int]:
                 data_categories=["PROFILE", "PLAN"],
                 purpose="演示职业规划指导",
                 consent_status="ACTIVE",
+            )
+        )
+        await session.commit()
+    # 同步 PostgreSQL 自增序列，确保新注册账号从 1005+ 开始且不会与预设演示账号冲突
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        await session.execute(
+            text(
+                "SELECT setval(pg_get_serial_sequence('sys_user', 'user_id'), "
+                "COALESCE((SELECT MAX(user_id) FROM sys_user), 1), true)"
             )
         )
         await session.commit()

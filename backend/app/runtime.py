@@ -91,13 +91,15 @@ async def configure_persistent_services(app, settings) -> None:
     )
     events = EventService(SqlAlchemyEventRepository(sessions)) if uses_v1_schema else None
     app.state.event_service = events
+    v1_profile_repo = V1SqlAlchemyProfileRepository(sessions) if uses_v1_schema else None
     app.state.auth_service = AuthService(
         users=users,
         audits=None if uses_v1_schema else audits,
         settings=settings,
         events=events,
+        profiles=v1_profile_repo,
     )
-    if uses_v1_schema and events is not None:
+    if uses_v1_schema and events is not None and v1_profile_repo is not None:
         deepseek_client = DeepSeekClient(
             base_url=settings.model_base_url,
             api_key=settings.model_api_key,
@@ -110,7 +112,6 @@ async def configure_persistent_services(app, settings) -> None:
         app.state.deepseek_client = deepseek_client
         app.state.career_agent = career_agent
 
-        v1_profile_repo = V1SqlAlchemyProfileRepository(sessions)
         app.state.student_profile_service = StudentProfileService(
             v1_profile_repo,
             events,
@@ -119,8 +120,9 @@ async def configure_persistent_services(app, settings) -> None:
             V1SqlAlchemyMentorRelationRepository(sessions), events
         )
         app.state.mentor_relation_service = mentor_relation_service
+        assessment_v1_repository = SqlAlchemyAssessmentV1Repository(sessions)
         app.state.assessment_v1_service = AssessmentV1Service(
-            SqlAlchemyAssessmentV1Repository(sessions), events
+            assessment_v1_repository, events
         )
         resume_v1_repository = SqlAlchemyResumeV1Repository(sessions)
         app.state.resume_v1_service = ResumeV1Service(
@@ -133,7 +135,11 @@ async def configure_persistent_services(app, settings) -> None:
         )
         target_v1_repository = SqlAlchemyTargetV1Repository(sessions)
         app.state.target_v1_service = TargetV1Service(
-            target_v1_repository, resume_v1_repository, events
+            target_v1_repository,
+            resume_v1_repository,
+            events,
+            profiles=v1_profile_repo,
+            assessments=assessment_v1_repository,
         )
         planning_v1_repository = SqlAlchemyPlanningV1Repository(sessions)
         app.state.planning_v1_service = PlanningV1Service(
@@ -143,6 +149,7 @@ async def configure_persistent_services(app, settings) -> None:
             agent=career_agent,
             profiles=v1_profile_repo,
             resumes=resume_v1_repository,
+            assessments=assessment_v1_repository,
         )
         app.state.operations_v1_service = OperationsV1Service(
             SqlAlchemyOperationsV1Repository(sessions),
@@ -152,6 +159,7 @@ async def configure_persistent_services(app, settings) -> None:
             profiles=v1_profile_repo,
             resumes=resume_v1_repository,
             llm_client=deepseek_client,
+            users=users,
         )
     profiles = SqlAlchemyProfileRepository(sessions)
     app.state.profile_service = ProfileService(profiles)

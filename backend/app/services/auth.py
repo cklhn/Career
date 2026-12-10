@@ -6,11 +6,15 @@ from secrets import token_urlsafe
 from app.core.config import Settings
 from app.core.errors import (
     AccountLockedError,
+    BizError,
+    ForbiddenError,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
 )
 from app.core.security import create_access_token, hash_password, verify_password
+from app.domain.access import Role
 from app.repositories.audits import AuditEvent, AuditRepository
+from app.repositories.profiles import V1StudentProfileRecord
 from app.repositories.users import RefreshSession, UserRecord, UserRepository
 from app.schemas.auth import TokenPair
 from app.services.events import EventService
@@ -38,12 +42,80 @@ class AuthService:
         settings: Settings,
         clock: Callable[[], datetime] | None = None,
         events: EventService | None = None,
+        profiles=None,
     ) -> None:
         self.users = users
         self.audits = audits
         self.settings = settings
         self.clock = clock or (lambda: datetime.now(UTC))
         self.events = events
+        self.profiles = profiles
+
+    async def register(
+        self,
+        *,
+        role: str,
+        identifier: str,
+        real_name: str,
+        password: str,
+        verification_value: str,
+        college_code: str | None = "CS",
+        major_code: str | None = "SE",
+        grade_level: str | None = "大一",
+        department: str | None = None,
+        trace_id: str | None = None,
+    ) -> TokenPair:
+        if role not in {"student", "mentor"}:
+            raise ForbiddenError("仅支持学生与导师自助注册")
+        clean_id = identifier.strip()
+        clean_name = real_name.strip()
+        if not any(ch.isalpha() for ch in password) or not any(ch.isdigit() for ch in password):
+            raise BizError("WEAK_PASSWORD", "密码长度至少 8 位且须同时包含字母和数字", 422)
+        if await self.users.get_by_identifier(clean_id) is not None:
+            raise BizError("ACCOUNT_EXISTS", "该学号或工号已注册，请直接登录", 409)
+
+        now = self.clock()
+        user_role = Role.student if role == "student" else Role.mentor
+        user = UserRecord(
+            id=0,
+            identifier=clean_id,
+            password_hash=hash_password(password),
+            role=user_role,
+            real_name=clean_name,
+            employee_no=clean_id if user_role == Role.mentor else None,
+            department=department.strip() if department else None,
+            account_status="ACTIVE",
+            last_login_at=now,
+            recovery_hash=hash_password(verification_value.strip()),
+        )
+        await self.users.save(user)
+
+        if user_role == Role.student and self.profiles is not None and isinstance(user.id, int):
+            await self.profiles.save(
+                V1StudentProfileRecord(
+                    student_id=user.id,
+                    student_no=clean_id,
+                    cohort_year=now.year,
+                    college_code=(college_code or "CS").strip() or "CS",
+                    major_code=(major_code or "SE").strip() or "SE",
+                    grade_level=(grade_level or "大一").strip() or "大一",
+                    available_hours=10.0,
+                )
+            )
+
+        if self.events is not None:
+            await self.events.record(
+                event_type="AUDIT",
+                actor_id=user.id if isinstance(user.id, int) else None,
+                actor_role=user.role.value,
+                module_code="M1",
+                action_code="USER_REGISTER",
+                biz_type="sys_user",
+                biz_id=user.id if isinstance(user.id, int) else None,
+                trace_id=trace_id,
+                after_data={"login_name": user.identifier, "role": user.role.value},
+            )
+        return await self._issue_pair(user, now)
 
     async def login(self, identifier: str, password: str) -> TokenPair:
         now = self.clock()
