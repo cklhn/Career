@@ -36,7 +36,11 @@ async function generate() {
       editForm.summary = run.value.plan.plan_content.summary || ''
     }
   } catch (err: any) {
-    error.value = err?.response?.data?.message || '规划生成失败，请稍后重试'
+    error.value =
+      err?.response?.data?.message ||
+      (err?.code === 'ECONNABORTED'
+        ? 'AI 模型响应时间较长已超过前端等待上限，可先前往「规划版本与重规划」查看是否已生成，或稍后重试'
+        : '规划生成失败，请稍后重试')
   } finally {
     generating.value = false
   }

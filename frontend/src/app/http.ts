@@ -25,8 +25,8 @@ export async function withSingleRefresh<T>(
   }
 }
 
-export const http = axios.create({ baseURL: '/api/v1', timeout: 15_000 })
-export const api = axios.create({ baseURL: '/api', timeout: 15_000 })
+export const http = axios.create({ baseURL: '/api/v1', timeout: 120_000 })
+export const api = axios.create({ baseURL: '/api', timeout: 120_000 })
 
 for (const client of [http, api]) {
   client.interceptors.request.use((config) => {
