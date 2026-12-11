@@ -25,9 +25,6 @@ const regForm = reactive({
   password: '',
   confirm_password: '',
   verification_value: '',
-  college_code: 'CS',
-  major_code: 'SE',
-  grade_level: '大二',
   department: '计算机与软件学院',
 })
 
@@ -87,9 +84,6 @@ async function submitRegister() {
       real_name: name,
       password: regForm.password,
       verification_value: verify,
-      college_code: regForm.role === 'student' ? regForm.college_code : undefined,
-      major_code: regForm.role === 'student' ? regForm.major_code : undefined,
-      grade_level: regForm.role === 'student' ? regForm.grade_level : undefined,
       department: regForm.role === 'mentor' ? regForm.department.trim() || undefined : undefined,
     })
     await redirectByRole()
@@ -167,34 +161,7 @@ async function submitReset() {
         <label>真实姓名
           <input v-model="regForm.real_name" data-test="reg-name" placeholder="请输入姓名" />
         </label>
-        <div v-if="regForm.role === 'student'" class="grid3">
-          <label>学院
-            <select v-model="regForm.college_code">
-              <option value="CS">计算机与软件学院</option>
-              <option value="EE">电子信息工程学院</option>
-              <option value="ECON">经济与管理学院</option>
-            </select>
-          </label>
-          <label>专业
-            <select v-model="regForm.major_code">
-              <option value="SE">软件工程</option>
-              <option value="CS_SCI">计算机科学与技术</option>
-              <option value="AI">人工智能</option>
-              <option value="DS">数据科学</option>
-            </select>
-          </label>
-          <label>年级
-            <select v-model="regForm.grade_level">
-              <option value="大一">大一</option>
-              <option value="大二">大二</option>
-              <option value="大三">大三</option>
-              <option value="大四">大四</option>
-              <option value="研一">研一</option>
-              <option value="研二">研二</option>
-            </select>
-          </label>
-        </div>
-        <label v-else>所属院系/单位
+        <label v-if="regForm.role === 'mentor'">所属院系/单位
           <input v-model="regForm.department" data-test="reg-dept" placeholder="如 计算机与软件学院 / 就业指导中心" />
         </label>
         <label>设置密码（至少 8 位，含字母与数字）

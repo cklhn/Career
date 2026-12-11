@@ -16,9 +16,9 @@ class RegisterRequest(BaseModel):
     real_name: str = Field(min_length=2, max_length=32)
     password: str = Field(min_length=8, max_length=128)
     verification_value: str = Field(min_length=4, max_length=128)
-    college_code: str | None = Field(default="CS", max_length=64)
-    major_code: str | None = Field(default="SE", max_length=64)
-    grade_level: str | None = Field(default="大一", max_length=16)
+    college_code: str | None = Field(default=None, max_length=64)
+    major_code: str | None = Field(default=None, max_length=64)
+    grade_level: str | None = Field(default=None, max_length=16)
     department: str | None = Field(default=None, max_length=128)
 
 

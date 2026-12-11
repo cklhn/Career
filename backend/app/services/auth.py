@@ -59,9 +59,9 @@ class AuthService:
         real_name: str,
         password: str,
         verification_value: str,
-        college_code: str | None = "CS",
-        major_code: str | None = "SE",
-        grade_level: str | None = "大一",
+        college_code: str | None = None,
+        major_code: str | None = None,
+        grade_level: str | None = None,
         department: str | None = None,
         trace_id: str | None = None,
     ) -> TokenPair:
@@ -96,9 +96,9 @@ class AuthService:
                     student_id=user.id,
                     student_no=clean_id,
                     cohort_year=now.year,
-                    college_code=(college_code or "CS").strip() or "CS",
-                    major_code=(major_code or "SE").strip() or "SE",
-                    grade_level=(grade_level or "大一").strip() or "大一",
+                    college_code=college_code.strip() if college_code and college_code.strip() else None,
+                    major_code=major_code.strip() if major_code and major_code.strip() else None,
+                    grade_level=grade_level.strip() if grade_level and grade_level.strip() else None,
                     available_hours=10.0,
                 )
             )

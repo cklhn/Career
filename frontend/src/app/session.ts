@@ -48,9 +48,6 @@ export const useSessionStore = defineStore('session', {
       real_name: string
       password: string
       verification_value: string
-      college_code?: string
-      major_code?: string
-      grade_level?: string
       department?: string
     }) {
       const response = await api.post<Result<TokenPair>>('/auth/register', payload)
