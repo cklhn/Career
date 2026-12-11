@@ -295,12 +295,8 @@ pnpm dev
 
 ## 八、常见问题排查（FAQ）
 
-1. **访问 `http://localhost:8081` 被本机代理拦截（提示 403 / Port not allowed）？**
-   - 若电脑开启了全局 HTTP 代理软件，请将 `localhost,127.0.0.1` 加入代理绕过列表（Bypass/No-Proxy）；命令行测试时使用 `curl --noproxy '*' http://localhost:8081/api/health`。
-2. **智能规划页显示“规则生成”而不是“DeepSeek AI 生成”？**
+1. **智能规划页显示“规则生成”而不是“DeepSeek AI 生成”？**
    - 检查 `.env` 中 `MODEL_API_KEY` 是否正确填写并执行了 `docker compose up -d` 重载环境变量；也可登录管理员账号在「字典/预警与 AI 参数」页点击「测试 DeepSeek 连通性」查看具体原因（如余额不足、超时或网络受限）。
-3. **如何避免与原项目容器（8080 端口）冲突？**
-   - 本仓库 [compose.yaml](compose.yaml) 已使用独立项目名 `career-ai-v2`、独立镜像名（`career-ai-v2-backend:latest`、`career-ai-v2-frontend:latest`）、独立数据卷与默认端口 `8081`，可与旧版 `career_planning`（`8080`）同时运行互不干扰。
-4. **如何备份或重置演示数据库？**
+2. **如何备份或重置演示数据库？**
    - 重置：`docker compose down -v && docker compose up -d && docker compose exec backend python -m app.cli.seed`
    - 备份：`docker compose exec -T postgres pg_dump -U career career > backup.sql`
