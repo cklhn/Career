@@ -111,12 +111,20 @@ JWT_SECRET=请替换为至少32位随机安全字符串例如openssl_rand_hex_32
 # 前端对外访问端口（默认 8081；如需改为 8080 直接修改即可）
 FRONTEND_PORT=8081
 
-# DeepSeek 大模型配置（OpenAI 兼容接口）
-MODEL_BASE_URL=https://api.deepseek.com/v1
-MODEL_API_KEY=sk-你的DeepSeek密钥
-MODEL_NAME=deepseek-chat
-MODEL_TIMEOUT_SECONDS=45
+# 统一 AI 模型网关配置（OpenAI 兼容接口）
+MODEL_BASE_URL=http://aigw.dlut.edu.cn/v1
+MODEL_API_KEY=sk-你的模型网关密钥
+MODEL_NAME=DeepSeek-V4-Flash-0731-W8A8
+MODEL_TIMEOUT_SECONDS=60
+MODEL_TEMPERATURE=0.3
+MODEL_TOP_P=1.0
+MODEL_MAX_TOKENS=2048
+MODEL_FREQUENCY_PENALTY=0.0
+MODEL_PRESENCE_PENALTY=0.0
+MODEL_STREAM=false
 ```
+
+> **支持参数说明**：后端客户端完整兼容 `temperature`（0–2）、`top_p`（0–1）、`max_tokens`（≥1）、`frequency_penalty`（-2–2）、`presence_penalty`（-2–2）、`stop`（≤4 项）、`seed`、`n`（≥1）、`stream`（自动兼容 JSON 与 SSE 分块响应）、`response_format`、`tools` / `tool_choice`、`logprobs` / `top_logprobs`（0–20）、`logit_bias` 及审计用 `user` 标识。
 
 > **安全提醒**：`.env` 已在 `.gitignore` 中忽略，**切勿将包含真实 `MODEL_API_KEY` 或生产 `JWT_SECRET` 的 `.env` 提交至 Git 仓库**。
 

@@ -64,7 +64,19 @@ const users = ref<any[]>([])
 const dicts = ref<any[]>([])
 const newDict = reactive({ dict_type: 'COLLEGE', item_code: '', item_name: '', change_note: '' })
 const aiConfig = ref<any>({})
-const aiEdit = reactive({ base_url: '', model_name: '', temperature: 0.3, max_tokens: 2048, timeout_seconds: 45, api_key: '' })
+const aiEdit = reactive({
+  base_url: 'http://aigw.dlut.edu.cn/v1',
+  model_name: 'DeepSeek-V4-Flash-0731-W8A8',
+  temperature: 0.3,
+  top_p: 1.0,
+  max_tokens: 2048,
+  frequency_penalty: 0.0,
+  presence_penalty: 0.0,
+  seed: null as number | null,
+  stream: false,
+  timeout_seconds: 60,
+  api_key: '',
+})
 const aiTestResult = ref<any>(null)
 const testingAi = ref(false)
 
@@ -342,11 +354,16 @@ async function openConfig() {
   const all = dictRes.data.data.items || []
   dicts.value = all.filter((x: any) => x.dict_type !== 'WARNING_RULE' && x.dict_type !== 'SCALE')
   aiConfig.value = aiRes.data.data || {}
-  aiEdit.base_url = aiConfig.value.base_url || ''
-  aiEdit.model_name = aiConfig.value.model_name || ''
+  aiEdit.base_url = aiConfig.value.base_url || 'http://aigw.dlut.edu.cn/v1'
+  aiEdit.model_name = aiConfig.value.model_name || 'DeepSeek-V4-Flash-0731-W8A8'
   aiEdit.temperature = aiConfig.value.temperature ?? 0.3
+  aiEdit.top_p = aiConfig.value.top_p ?? 1.0
   aiEdit.max_tokens = aiConfig.value.max_tokens ?? 2048
-  aiEdit.timeout_seconds = aiConfig.value.timeout_seconds ?? 45
+  aiEdit.frequency_penalty = aiConfig.value.frequency_penalty ?? 0.0
+  aiEdit.presence_penalty = aiConfig.value.presence_penalty ?? 0.0
+  aiEdit.seed = aiConfig.value.seed ?? null
+  aiEdit.stream = Boolean(aiConfig.value.stream)
+  aiEdit.timeout_seconds = aiConfig.value.timeout_seconds ?? 60
   aiEdit.api_key = ''
 }
 
@@ -369,13 +386,18 @@ async function saveAiConfig() {
     base_url: aiEdit.base_url,
     model_name: aiEdit.model_name,
     temperature: Number(aiEdit.temperature),
+    top_p: Number(aiEdit.top_p),
     max_tokens: Number(aiEdit.max_tokens),
+    frequency_penalty: Number(aiEdit.frequency_penalty),
+    presence_penalty: Number(aiEdit.presence_penalty),
+    stream: Boolean(aiEdit.stream),
     timeout_seconds: Number(aiEdit.timeout_seconds),
   }
+  if (aiEdit.seed !== null && aiEdit.seed !== ('' as any)) body.seed = Number(aiEdit.seed)
   if (aiEdit.api_key.trim()) body.api_key = aiEdit.api_key.trim()
   aiConfig.value = (await api.put('/admin/ai-config', body)).data.data
   aiEdit.api_key = ''
-  notice.value = 'AI 运行参数已更新（密钥不落日志、仅脱敏回显）'
+  notice.value = 'AI 网关运行参数已更新（密钥不落日志、仅脱敏回显）'
 }
 
 async function testAi() {
@@ -597,20 +619,25 @@ async function openAudit() {
     <template v-else-if="tab === 'config'">
       <article class="panel">
         <div class="heading">
-          <div><h3>DeepSeek AI 模型服务配置</h3><p class="sub">API Key 掩码回显：<code>{{ aiConfig.api_key_masked || '未配置' }}</code> · 当前状态：{{ aiConfig.configured ? '已就绪' : '未配置（规则降级）' }}</p></div>
-          <button type="button" :disabled="testingAi" @click="testAi">{{ testingAi ? '连通性检测中…' : '测试 DeepSeek 连通性' }}</button>
+          <div><h3>AI 模型网关服务配置（OpenAI 兼容）</h3><p class="sub">API Key 掩码回显：<code>{{ aiConfig.api_key_masked || '未配置' }}</code> · 当前状态：{{ aiConfig.configured ? '已就绪' : '未配置（规则降级）' }}</p></div>
+          <button type="button" :disabled="testingAi" @click="testAi">{{ testingAi ? '连通性检测中…' : '测试模型网关连通性' }}</button>
         </div>
         <p v-if="aiTestResult" :class="aiTestResult.ok ? 'ok' : 'err'">
           {{ aiTestResult.ok ? `✓ ${aiTestResult.message}（模型 ${aiTestResult.model}，耗时 ${aiTestResult.latency_ms}ms）` : `✗ 连通失败：${aiTestResult.message}` }}
         </p>
         <div class="grid3">
-          <label>Base URL<input v-model="aiEdit.base_url" /></label>
+          <label>统一调用地址 (Base URL)<input v-model="aiEdit.base_url" /></label>
           <label>模型名称<input v-model="aiEdit.model_name" /></label>
-          <label>温度 (0–1.5)<input v-model.number="aiEdit.temperature" type="number" step="0.1" /></label>
-          <label>最大 Token<input v-model.number="aiEdit.max_tokens" type="number" /></label>
-          <label>超时（秒）<input v-model.number="aiEdit.timeout_seconds" type="number" /></label>
-          <label>更新 API Key（留空保持不变）<input v-model="aiEdit.api_key" type="password" placeholder="sk-..." /></label>
+          <label>温度 temperature (0–2)<input v-model.number="aiEdit.temperature" type="number" min="0" max="2" step="0.1" /></label>
+          <label>核采样 top_p (0–1)<input v-model.number="aiEdit.top_p" type="number" min="0" max="1" step="0.05" /></label>
+          <label>最大 Token (max_tokens ≥1)<input v-model.number="aiEdit.max_tokens" type="number" min="1" /></label>
+          <label>频率惩罚 (-2–2)<input v-model.number="aiEdit.frequency_penalty" type="number" min="-2" max="2" step="0.1" /></label>
+          <label>存在惩罚 (-2–2)<input v-model.number="aiEdit.presence_penalty" type="number" min="-2" max="2" step="0.1" /></label>
+          <label>随机种子 seed（留空随机）<input v-model="aiEdit.seed" type="number" placeholder="可选整数" /></label>
+          <label>超时（秒）<input v-model.number="aiEdit.timeout_seconds" type="number" min="5" max="180" /></label>
+          <label class="wide">更新 API Key（留空保持不变）<input v-model="aiEdit.api_key" type="password" placeholder="sk-..." /></label>
         </div>
+        <label class="chk"><input v-model="aiEdit.stream" type="checkbox" />默认启用 SSE 流式返回 (stream)</label>
         <div><button type="button" @click="saveAiConfig">保存 AI 运行参数</button></div>
       </article>
 

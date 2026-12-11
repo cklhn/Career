@@ -32,10 +32,16 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-change-this-demo-secret-at-least-32-chars}
       UPLOAD_DIR: /app/uploads
-      MODEL_BASE_URL: ${MODEL_BASE_URL:-https://api.deepseek.com/v1}
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-http://aigw.dlut.edu.cn/v1}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
-      MODEL_NAME: ${MODEL_NAME:-deepseek-chat}
-      MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-45}
+      MODEL_NAME: ${MODEL_NAME:-DeepSeek-V4-Flash-0731-W8A8}
+      MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-60}
+      MODEL_TEMPERATURE: ${MODEL_TEMPERATURE:-0.3}
+      MODEL_TOP_P: ${MODEL_TOP_P:-1.0}
+      MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-2048}
+      MODEL_FREQUENCY_PENALTY: ${MODEL_FREQUENCY_PENALTY:-0.0}
+      MODEL_PRESENCE_PENALTY: ${MODEL_PRESENCE_PENALTY:-0.0}
+      MODEL_STREAM: ${MODEL_STREAM:-false}
     volumes:
       - career_v2_uploads:/app/uploads
     depends_on:

@@ -4,11 +4,11 @@
 
 ## 快速启动步骤
 
-1. 在 `Career/` 根目录执行 `cp .env.example .env`，配置随机 `JWT_SECRET`（至少 32 位）以及 DeepSeek 参数：
-   - `MODEL_BASE_URL=https://api.deepseek.com/v1`
-   - `MODEL_API_KEY=<你的 DeepSeek API Key>`
-   - `MODEL_NAME=deepseek-chat`
-   - `MODEL_TIMEOUT_SECONDS=45`
+1. 在 `Career/` 根目录执行 `cp .env.example .env`，配置随机 `JWT_SECRET`（至少 32 位）以及 AI 模型网关参数：
+   - `MODEL_BASE_URL=http://aigw.dlut.edu.cn/v1`
+   - `MODEL_API_KEY=<你的模型网关 API Key>`
+   - `MODEL_NAME=DeepSeek-V4-Flash-0731-W8A8`
+   - `MODEL_TIMEOUT_SECONDS=60`
 2. 构建并启动服务：`docker compose up --build -d`
 3. 确认四个容器全部健康：`docker compose ps`
 4. 初始化演示种子数据：`docker compose exec backend python -m app.cli.seed`

@@ -139,7 +139,7 @@ onMounted(loadGoals)
     <article v-if="run?.plan" class="plan">
       <div class="plan-top">
         <strong :class="['badge', run.generation_mode === 'AGENT' ? 'ai' : 'rules']">
-          {{ run.generation_mode === 'AGENT' ? `DeepSeek AI 生成 · ${run.model_name || 'deepseek-chat'}` : '规则生成 · 稳定可复现' }}
+          {{ run.generation_mode === 'AGENT' ? `DeepSeek AI 生成 · ${run.model_name || 'DeepSeek-V4-Flash-0731-W8A8'}` : '规则生成 · 稳定可复现' }}
         </strong>
         <button type="button" class="secondary" @click="editing = !editing">{{ editing ? '取消编辑' : '编辑规划草稿' }}</button>
       </div>

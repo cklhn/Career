@@ -26,12 +26,18 @@ PROHIBITED_WORDING = (
 )
 
 
+DEFAULT_MODEL_BASE_URL = "http://aigw.dlut.edu.cn/v1"
+DEFAULT_MODEL_NAME = "DeepSeek-V4-Flash-0731-W8A8"
+
+
 @dataclass(slots=True)
 class LLMResponse:
     content: str
     model: str
     token_usage: dict[str, int]
     latency_ms: int
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    logprobs: dict[str, Any] | None = None
 
 
 class DeepSeekError(Exception):
@@ -42,25 +48,35 @@ class DeepSeekError(Exception):
 
 
 class DeepSeekClient:
-    """OpenAI 兼容协议异步客户端，默认面向 DeepSeek API。"""
+    """OpenAI 兼容协议异步客户端，默认面向统一网关 http://aigw.dlut.edu.cn/v1。"""
 
     def __init__(
         self,
         *,
-        base_url: str | None,
-        api_key: str | None,
-        model_name: str | None,
-        timeout_seconds: int = 45,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        model_name: str | None = None,
+        timeout_seconds: int = 60,
         temperature: float = 0.3,
+        top_p: float = 1.0,
         max_tokens: int = 2048,
+        frequency_penalty: float = 0.0,
+        presence_penalty: float = 0.0,
+        seed: int | None = None,
+        stream: bool = False,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        self.base_url = (base_url or "https://api.deepseek.com/v1").rstrip("/")
+        self.base_url = (base_url or DEFAULT_MODEL_BASE_URL).rstrip("/")
         self.api_key = (api_key or "").strip()
-        self.model_name = (model_name or "deepseek-chat").strip()
+        self.model_name = (model_name or DEFAULT_MODEL_NAME).strip()
         self.timeout_seconds = timeout_seconds
         self.temperature = temperature
+        self.top_p = top_p
         self.max_tokens = max_tokens
+        self.frequency_penalty = frequency_penalty
+        self.presence_penalty = presence_penalty
+        self.seed = seed
+        self.stream = stream
         self._injected_client = client
 
     @property
@@ -81,14 +97,19 @@ class DeepSeekClient:
         else:
             masked = f"{key[:6]}****{key[-4:]}"
         return {
-            "provider": "DeepSeek (OpenAI Compatible)",
+            "provider": "OpenAI Compatible Gateway (DLUT / DeepSeek)",
             "base_url": self.base_url,
             "model_name": self.model_name,
             "api_key_masked": masked,
             "configured": self.is_configured,
             "timeout_seconds": self.timeout_seconds,
             "temperature": self.temperature,
+            "top_p": self.top_p,
             "max_tokens": self.max_tokens,
+            "frequency_penalty": self.frequency_penalty,
+            "presence_penalty": self.presence_penalty,
+            "seed": self.seed,
+            "stream": self.stream,
         }
 
     def update_runtime(
@@ -98,7 +119,12 @@ class DeepSeekClient:
         model_name: str | None = None,
         timeout_seconds: int | None = None,
         temperature: float | None = None,
+        top_p: float | None = None,
         max_tokens: int | None = None,
+        frequency_penalty: float | None = None,
+        presence_penalty: float | None = None,
+        seed: int | None = None,
+        stream: bool | None = None,
         api_key: str | None = None,
     ) -> None:
         if base_url is not None and base_url.strip():
@@ -106,33 +132,124 @@ class DeepSeekClient:
         if model_name is not None and model_name.strip():
             self.model_name = model_name.strip()
         if timeout_seconds is not None:
-            self.timeout_seconds = max(5, min(120, int(timeout_seconds)))
+            self.timeout_seconds = max(5, min(180, int(timeout_seconds)))
         if temperature is not None:
-            self.temperature = max(0.0, min(1.5, float(temperature)))
+            self.temperature = max(0.0, min(2.0, float(temperature)))
+        if top_p is not None:
+            self.top_p = max(0.0, min(1.0, float(top_p)))
         if max_tokens is not None:
-            self.max_tokens = max(128, min(8192, int(max_tokens)))
+            self.max_tokens = max(1, min(32768, int(max_tokens)))
+        if frequency_penalty is not None:
+            self.frequency_penalty = max(-2.0, min(2.0, float(frequency_penalty)))
+        if presence_penalty is not None:
+            self.presence_penalty = max(-2.0, min(2.0, float(presence_penalty)))
+        if seed is not None:
+            self.seed = int(seed)
+        if stream is not None:
+            self.stream = bool(stream)
         if api_key is not None and api_key.strip() and "****" not in api_key:
             self.api_key = api_key.strip()
+
+    @staticmethod
+    def _parse_sse_response(raw_text: str, default_model: str) -> tuple[str, str, dict[str, int]]:
+        """兼容返回 text/event-stream（SSE 分块）的 OpenAI 兼容网关。"""
+        content_parts: list[str] = []
+        model_name = default_model
+        token_usage = {"prompt": 0, "completion": 0, "total": 0}
+        for line in raw_text.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("data:"):
+                continue
+            data_str = stripped[5:].strip()
+            if not data_str or data_str == "[DONE]":
+                continue
+            try:
+                chunk = json.loads(data_str)
+            except json.JSONDecodeError:
+                continue
+            if chunk.get("model"):
+                model_name = str(chunk["model"])
+            usage_raw = chunk.get("usage")
+            if isinstance(usage_raw, dict):
+                token_usage = {
+                    "prompt": int(usage_raw.get("prompt_tokens", 0)),
+                    "completion": int(usage_raw.get("completion_tokens", 0)),
+                    "total": int(usage_raw.get("total_tokens", 0)),
+                }
+            for choice in chunk.get("choices") or []:
+                delta = choice.get("delta") or {}
+                piece = delta.get("content")
+                if isinstance(piece, str):
+                    content_parts.append(piece)
+        return "".join(content_parts), model_name, token_usage
 
     async def chat(
         self,
         messages: list[dict[str, str]],
         *,
         json_mode: bool = True,
+        response_format: dict[str, Any] | None = None,
         temperature: float | None = None,
+        top_p: float | None = None,
         max_tokens: int | None = None,
+        frequency_penalty: float | None = None,
+        presence_penalty: float | None = None,
+        stop: list[str] | None = None,
+        seed: int | None = None,
+        n: int | None = None,
+        stream: bool | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        logprobs: bool | None = None,
+        top_logprobs: int | None = None,
+        logit_bias: dict[str, float] | None = None,
+        user: str | None = None,
         retries: int = 2,
     ) -> LLMResponse:
         if not self.is_configured:
             raise DeepSeekError("missing_api_key", "未配置模型 API Key")
+        use_stream = self.stream if stream is None else stream
         payload: dict[str, Any] = {
             "model": self.model_name,
             "messages": messages,
-            "temperature": self.temperature if temperature is None else temperature,
-            "max_tokens": self.max_tokens if max_tokens is None else max_tokens,
+            "temperature": self.temperature if temperature is None else max(0.0, min(2.0, float(temperature))),
+            "top_p": self.top_p if top_p is None else max(0.0, min(1.0, float(top_p))),
+            "max_tokens": self.max_tokens if max_tokens is None else max(1, int(max_tokens)),
+            "frequency_penalty": (
+                self.frequency_penalty
+                if frequency_penalty is None
+                else max(-2.0, min(2.0, float(frequency_penalty)))
+            ),
+            "presence_penalty": (
+                self.presence_penalty
+                if presence_penalty is None
+                else max(-2.0, min(2.0, float(presence_penalty)))
+            ),
+            "stream": use_stream,
         }
-        if json_mode:
+        if response_format is not None:
+            payload["response_format"] = response_format
+        elif json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if stop:
+            payload["stop"] = list(stop)[:4]
+        effective_seed = self.seed if seed is None else seed
+        if effective_seed is not None:
+            payload["seed"] = int(effective_seed)
+        if n is not None and int(n) >= 1:
+            payload["n"] = int(n)
+        if tools:
+            payload["tools"] = tools
+            if tool_choice is not None:
+                payload["tool_choice"] = tool_choice
+        if logprobs is not None:
+            payload["logprobs"] = bool(logprobs)
+            if logprobs and top_logprobs is not None:
+                payload["top_logprobs"] = max(0, min(20, int(top_logprobs)))
+        if logit_bias:
+            payload["logit_bias"] = logit_bias
+        if user:
+            payload["user"] = str(user)
 
         owned = self._injected_client is None
         client = self._injected_client or httpx.AsyncClient(timeout=self.timeout_seconds)
@@ -157,20 +274,35 @@ class DeepSeekClient:
                         )
                     else:
                         response.raise_for_status()
+                        ctype = (response.headers.get("content-type") or "").lower()
+                        latency_ms = int((time.perf_counter() - start) * 1000)
+                        if "text/event-stream" in ctype or response.text.lstrip().startswith("data:"):
+                            content, model_name, token_usage = self._parse_sse_response(
+                                response.text, self.model_name
+                            )
+                            return LLMResponse(
+                                content=content,
+                                model=model_name,
+                                token_usage=token_usage,
+                                latency_ms=latency_ms,
+                            )
                         body = response.json()
-                        content = body["choices"][0]["message"]["content"]
+                        choice = body["choices"][0]
+                        message = choice["message"]
+                        content = message.get("content") or ""
                         usage_raw = body.get("usage") or {}
                         token_usage = {
                             "prompt": int(usage_raw.get("prompt_tokens", 0)),
                             "completion": int(usage_raw.get("completion_tokens", 0)),
                             "total": int(usage_raw.get("total_tokens", 0)),
                         }
-                        latency_ms = int((time.perf_counter() - start) * 1000)
                         return LLMResponse(
                             content=content if isinstance(content, str) else json.dumps(content),
                             model=str(body.get("model") or self.model_name),
                             token_usage=token_usage,
                             latency_ms=latency_ms,
+                            tool_calls=list(message.get("tool_calls") or []),
+                            logprobs=choice.get("logprobs"),
                         )
                 except httpx.TimeoutException:
                     last_error = DeepSeekError("model_timeout", "模型调用超时")
@@ -194,15 +326,18 @@ class DeepSeekClient:
             resp = await self.chat(
                 [
                     {"role": "system", "content": "只返回合法 JSON。"},
-                    {"role": "user", "content": '请返回 {"status":"ok","provider":"deepseek"}'},
+                    {"role": "user", "content": '请返回 {"status":"ok","gateway":"ready"}'},
                 ],
                 json_mode=True,
                 max_tokens=64,
+                stream=False,
+                user="admin-health-check",
                 retries=0,
             )
             return {
                 "ok": True,
-                "message": "DeepSeek API 连通正常",
+                "message": "AI 模型网关连通正常",
+                "base_url": self.base_url,
                 "model": resp.model,
                 "latency_ms": resp.latency_ms,
                 "token_usage": resp.token_usage,
@@ -388,7 +523,8 @@ class CareerAgentOrchestrator:
             token_usage = {"prompt": 0, "completion": 0, "total": 0}
             fallback_reason: str | None = None
             try:
-                resp = await self.llm.chat(messages, json_mode=True)
+                audit_user = f"student:{goal.get('student_id') or 'anon'}"
+                resp = await self.llm.chat(messages, json_mode=True, user=audit_user)
                 for k in token_usage:
                     token_usage[k] += resp.token_usage.get(k, 0)
                 mark("TASK_DECOMPOSING", "已完成里程碑与周任务结构化拆解")
@@ -410,7 +546,7 @@ class CareerAgentOrchestrator:
                             ),
                         },
                     ]
-                    resp2 = await self.llm.chat(repair_messages, json_mode=True)
+                    resp2 = await self.llm.chat(repair_messages, json_mode=True, user=audit_user)
                     for k in token_usage:
                         token_usage[k] += resp2.token_usage.get(k, 0)
                     parsed, errors = self._parse_and_validate_plan(

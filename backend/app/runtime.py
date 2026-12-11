@@ -106,7 +106,12 @@ async def configure_persistent_services(app, settings) -> None:
             model_name=settings.model_name,
             timeout_seconds=settings.model_timeout_seconds,
             temperature=settings.model_temperature,
+            top_p=settings.model_top_p,
             max_tokens=settings.model_max_tokens,
+            frequency_penalty=settings.model_frequency_penalty,
+            presence_penalty=settings.model_presence_penalty,
+            seed=settings.model_seed,
+            stream=settings.model_stream,
         )
         career_agent = CareerAgentOrchestrator(deepseek_client)
         app.state.deepseek_client = deepseek_client

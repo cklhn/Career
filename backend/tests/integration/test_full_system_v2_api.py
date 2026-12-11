@@ -626,3 +626,70 @@ def test_assessment_real_questions_custom_scale_crud_and_linkage() -> None:
     hard_del = client.delete(f"/api/admin/scales/{unused}", headers=headers["admin"])
     assert hard_del.status_code == 200
     assert hard_del.json()["data"]["archived"] is False
+
+
+@pytest.mark.asyncio
+async def test_dlut_gateway_defaults_extended_params_and_sse_parsing() -> None:
+    captured_payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content.decode())
+        captured_payloads.append(body)
+        if body.get("stream"):
+            sse = (
+                'data: {"model":"DeepSeek-V4-Flash-0731-W8A8","choices":[{"delta":{"content":"{\\"status\\":"}}]}\n\n'
+                'data: {"model":"DeepSeek-V4-Flash-0731-W8A8","choices":[{"delta":{"content":"\\"ok\\"}"}}]}\n\n'
+                'data: {"model":"DeepSeek-V4-Flash-0731-W8A8","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}}\n\n'
+                "data: [DONE]\n\n"
+            )
+            return httpx.Response(200, text=sse, headers={"Content-Type": "text/event-stream"})
+        return httpx.Response(
+            200,
+            json={
+                "model": "DeepSeek-V4-Flash-0731-W8A8",
+                "choices": [{"message": {"content": '{"status":"ok"}'}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14},
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as http_client:
+        client = DeepSeekClient(api_key="sk-test-dlut-key", client=http_client)
+        assert client.base_url == "http://aigw.dlut.edu.cn/v1"
+        assert client.model_name == "DeepSeek-V4-Flash-0731-W8A8"
+
+        resp = await client.chat(
+            [{"role": "user", "content": "hi"}],
+            temperature=0.7,
+            top_p=0.9,
+            max_tokens=256,
+            frequency_penalty=0.2,
+            presence_penalty=-0.1,
+            stop=["END"],
+            seed=42,
+            n=1,
+            stream=False,
+            user="student:1001",
+            retries=0,
+        )
+        assert resp.model == "DeepSeek-V4-Flash-0731-W8A8"
+        assert resp.content == '{"status":"ok"}'
+        sent = captured_payloads[-1]
+        assert sent["temperature"] == 0.7
+        assert sent["top_p"] == 0.9
+        assert sent["frequency_penalty"] == 0.2
+        assert sent["presence_penalty"] == -0.1
+        assert sent["stop"] == ["END"]
+        assert sent["seed"] == 42
+        assert sent["user"] == "student:1001"
+
+        # Verify SSE fallback parsing
+        sse_resp = await client.chat(
+            [{"role": "user", "content": "hi"}],
+            stream=True,
+            retries=0,
+        )
+        assert sse_resp.content == '{"status":"ok"}'
+        assert sse_resp.token_usage["total"] == 17
