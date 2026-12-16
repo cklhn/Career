@@ -56,7 +56,7 @@ class DeepSeekClient:
         base_url: str | None = None,
         api_key: str | None = None,
         model_name: str | None = None,
-        timeout_seconds: int = 60,
+        timeout_seconds: int = 600,
         temperature: float = 0.3,
         top_p: float = 1.0,
         max_tokens: int = 61440,
@@ -132,7 +132,7 @@ class DeepSeekClient:
         if model_name is not None and model_name.strip():
             self.model_name = model_name.strip()
         if timeout_seconds is not None:
-            self.timeout_seconds = max(5, min(180, int(timeout_seconds)))
+            self.timeout_seconds = max(5, min(600, int(timeout_seconds)))
         if temperature is not None:
             self.temperature = max(0.0, min(2.0, float(temperature)))
         if top_p is not None:

@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     model_base_url: str | None = "http://aigw.dlut.edu.cn/v1"
     model_api_key: str | None = None
     model_name: str | None = "DeepSeek-V4-Flash-0731-W8A8"
-    model_timeout_seconds: int = Field(default=60, gt=0)
+    model_timeout_seconds: int = Field(default=600, ge=1, le=600)
     model_temperature: float = Field(default=0.3, ge=0.0, le=2.0)
     model_top_p: float = Field(default=1.0, ge=0.0, le=1.0)
     model_max_tokens: int = Field(default=61440, ge=1, le=131072)

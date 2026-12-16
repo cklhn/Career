@@ -74,7 +74,7 @@ const aiEdit = reactive({
   presence_penalty: 0.0,
   seed: null as number | null,
   stream: false,
-  timeout_seconds: 60,
+  timeout_seconds: 600,
   api_key: '',
 })
 const aiTestResult = ref<any>(null)
@@ -405,7 +405,7 @@ async function openConfig() {
   aiEdit.presence_penalty = aiConfig.value.presence_penalty ?? 0.0
   aiEdit.seed = aiConfig.value.seed ?? null
   aiEdit.stream = Boolean(aiConfig.value.stream)
-  aiEdit.timeout_seconds = aiConfig.value.timeout_seconds ?? 60
+  aiEdit.timeout_seconds = aiConfig.value.timeout_seconds ?? 600
   aiEdit.api_key = ''
 }
 
@@ -745,7 +745,7 @@ async function openAudit() {
           <label>频率惩罚 (-2–2)<input v-model.number="aiEdit.frequency_penalty" type="number" min="-2" max="2" step="0.1" /></label>
           <label>存在惩罚 (-2–2)<input v-model.number="aiEdit.presence_penalty" type="number" min="-2" max="2" step="0.1" /></label>
           <label>随机种子 seed（留空随机）<input v-model="aiEdit.seed" type="number" placeholder="可选整数" /></label>
-          <label>超时（秒）<input v-model.number="aiEdit.timeout_seconds" type="number" min="5" max="180" /></label>
+          <label>超时（秒）<input v-model.number="aiEdit.timeout_seconds" type="number" min="5" max="600" /></label>
           <label class="wide">更新 API Key（留空保持不变）<input v-model="aiEdit.api_key" type="password" placeholder="sk-..." /></label>
         </div>
         <label class="chk"><input v-model="aiEdit.stream" type="checkbox" />默认启用 SSE 流式返回 (stream)</label>

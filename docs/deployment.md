@@ -8,7 +8,7 @@
    - `MODEL_BASE_URL=http://aigw.dlut.edu.cn/v1`
    - `MODEL_API_KEY=<你的模型网关 API Key>`
    - `MODEL_NAME=DeepSeek-V4-Flash-0731-W8A8`
-   - `MODEL_TIMEOUT_SECONDS=60`
+   - `MODEL_TIMEOUT_SECONDS=600`
 2. 构建并启动服务：`docker compose up --build -d`
 3. 确认四个容器全部健康：`docker compose ps`
 4. 初始化演示种子数据：`docker compose exec backend python -m app.cli.seed`
