@@ -56,4 +56,11 @@ describe('职业目标探索与比较', () => {
     })
     expect(wrapper.text()).toContain('主目标已保存')
   })
+
+  it('无匹配搜索结果时显示空状态提示', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { items: [] } } })
+    const wrapper = mount(TargetExplorerPage)
+    await flushPromises()
+    expect(wrapper.get('[data-test="empty-targets"]').text()).toContain('未找到匹配')
+  })
 })

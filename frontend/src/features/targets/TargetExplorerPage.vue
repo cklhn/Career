@@ -23,6 +23,7 @@ interface Target {
 const keyword = ref('')
 const targetType = ref('')
 const targets = ref<Target[]>([])
+const loaded = ref(false)
 const selected = ref<string[]>([])
 const comparison = ref<any[]>([])
 const goal = ref<{ target_id: string | number; deadline: string; weekly_hours: number; constraints: string; is_primary: boolean }>({
@@ -35,6 +36,13 @@ async function load() {
   const params: Record<string, string | undefined> = { keyword: keyword.value || undefined }
   if (targetType.value) params.target_type = targetType.value
   targets.value = (await api.get('/targets', { params })).data.data.items
+  loaded.value = true
+}
+
+async function resetSearch() {
+  keyword.value = ''
+  targetType.value = ''
+  await load()
 }
 
 function toggle(id: string, checked: boolean) {
@@ -65,7 +73,8 @@ onMounted(load)
 
 <template>
   <section>
-    <h2>职业目标探索（就业岗位 & 升学院校）</h2>
+    <h2>职业目标探索</h2>
+    <p class="sub">覆盖就业岗位与升学院校项目，支持按关键词筛选并对比要求差距。</p>
     <form class="search-bar" @submit.prevent="load">
       <select v-model="targetType" @change="load">
         <option value="">全部类型</option>
@@ -100,6 +109,10 @@ onMounted(load)
           </span>
         </div>
       </label>
+      <article v-if="loaded && !targets.length" class="empty-state" data-test="empty-targets">
+        <p>未找到匹配的岗位或升学项目，请更换关键词重试。</p>
+        <button type="button" class="secondary" @click="resetSearch">清空筛选条件</button>
+      </article>
     </div>
 
     <button data-test="compare" :disabled="!canCompare" @click="compare">比较所选目标</button>
@@ -120,7 +133,7 @@ onMounted(load)
         </select>
       </label>
       <label>截止日期<input v-model="goal.deadline" data-test="goal-deadline" type="date" required /></label>
-      <label>每周投入（小时）<input v-model.number="goal.weekly_hours" data-test="goal-hours" type="number" min="1" max="168" required /></label>
+      <label>每周投入（小时）<input v-model.number="goal.weekly_hours" data-test="goal-hours" type="number" min="1" max="40" required /></label>
       <label>现实约束<textarea v-model="goal.constraints" placeholder="城市、课程、经济或时间限制" /></label>
       <button data-test="goal-submit">{{ goal.is_primary ? '保存为主目标' : '保存为备选目标' }}</button>
       <p v-if="goalSaved" class="ok">{{ goal.is_primary ? '主目标已保存' : '备选目标已保存' }}</p>
@@ -129,7 +142,10 @@ onMounted(load)
 </template>
 
 <style scoped>
+h2 { font-size: 36px; line-height: 1.25; margin: 0 0 .35rem; }
 .search-bar { display: flex; gap: .75rem; margin-bottom: .75rem; flex-wrap: wrap; }
+.empty-state { padding: 1.5rem; background: white; text-align: center; color: #475569; display: grid; gap: .75rem; justify-items: center; }
+.secondary { background: white; color: #334155; border: 1px solid #cbd5e1; box-shadow: none; }
 .search-bar input { flex: 1; min-width: 220px; }
 .sub { color: #64748b; }
 .cards { display: grid; gap: .75rem; margin: 1rem 0; }

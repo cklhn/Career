@@ -247,10 +247,15 @@ def build_v1_scale_specs() -> list[ScaleSpec]:
             question_bank=WORK_STYLE_QUESTIONS,
         ),
     ]
+    code_map = {
+        "interest": "demo-riasec",
+        "work_values": "demo-work-values",
+        "trait": "demo-work-style",
+    }
     return [
         ScaleSpec(
             scale_dict_id=2000 + index,
-            code=scale.kind.upper(),
+            code=code_map.get(scale.kind, scale.kind.lower()),
             name=scale.name,
             kind=scale.kind,
             version=scale.definition.version,

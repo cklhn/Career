@@ -59,6 +59,23 @@ onMounted(async () => {
     </div>
     <p v-if="loading">正在加载成长数据…</p>
     <template v-else>
+      <div class="guide-grid">
+        <RouterLink to="/profile" class="guide-card" data-test="guide-profile">
+          <span class="guide-step">STEP 1 · 档案基础</span>
+          <h3>完善档案</h3>
+          <p>填写院系、专业、年级、GPA 与每周可用小时，夯实个性化规划依据。</p>
+        </RouterLink>
+        <RouterLink to="/assessments" class="guide-card" data-test="guide-assessments">
+          <span class="guide-step">STEP 2 · 自我探索</span>
+          <h3>完成测评</h3>
+          <p>完成霍兰德职业兴趣、职业价值观与工作方式量表，生成倾向报告。</p>
+        </RouterLink>
+        <RouterLink to="/targets" class="guide-card" data-test="guide-targets">
+          <span class="guide-step">STEP 3 · 路径决策</span>
+          <h3>选择职业目标</h3>
+          <p>检索并列比较 2–3 个就业岗位或升学项目，设定主目标并启动规划。</p>
+        </RouterLink>
+      </div>
       <div class="metric-grid">
         <article data-test="metric-goals"><span>职业目标</span><strong>{{ goals.length }}</strong><small>持续聚焦方向</small></article>
         <article><span>成长任务</span><strong>{{ tasks.length }}</strong><small>形成行动闭环</small></article>
@@ -102,7 +119,25 @@ onMounted(async () => {
 
 <style scoped>
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
-.page-heading h2 { margin: .25rem 0; font-size: 1.8rem; }
+.page-heading h2 { margin: .25rem 0; font-size: 36px; line-height: 1.25; }
+.guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.guide-card {
+  display: grid;
+  gap: .35rem;
+  padding: 1.25rem;
+  background: white;
+  border: 1px solid #dbe4f0;
+  border-left: 4px solid #1d4ed8;
+  border-radius: 14px;
+  box-shadow: 0 10px 24px rgba(30, 58, 138, .06);
+  text-decoration: none;
+  color: inherit;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.guide-card:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(30, 58, 138, .12); }
+.guide-step { color: #0d9488; font-size: .75rem; font-weight: 800; letter-spacing: .08em; }
+.guide-card h3 { margin: 0; font-size: 1.15rem; color: #172554; }
+.guide-card p { margin: 0; font-size: .9rem; color: #64748b; line-height: 1.5; }
 .page-heading p, article p, .sub { color: #64748b; }
 .eyebrow { color: #2563eb; font-size: .72rem; font-weight: 800; letter-spacing: .13em; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
@@ -122,6 +157,6 @@ h3 { margin: .35rem 0 .65rem; }
 .bar-track i { display: block; min-width: 2px; height: 100%; border-radius: inherit; }
 .secondary { background: white; color: #334155; border: 1px solid #cbd5e1; box-shadow: none; }
 .ok { color: #0f766e; font-weight: 700; }
-@media (max-width: 900px) { .metric-grid { grid-template-columns: repeat(2, 1fr); } .chart-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .guide-grid { grid-template-columns: 1fr; } .metric-grid { grid-template-columns: repeat(2, 1fr); } .chart-grid { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .metric-grid { grid-template-columns: 1fr; } .completion-card { align-items: flex-start; flex-direction: column; } .reply-ops { grid-template-columns: 1fr; } }
 </style>

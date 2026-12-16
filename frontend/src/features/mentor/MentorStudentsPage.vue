@@ -12,6 +12,14 @@ const saved = ref('')
 const ticketForm = reactive({ title: '', measures: '', severity: 'MEDIUM' })
 const closeNotes = reactive<Record<number, string>>({})
 
+function formatActive(iso?: string | null): string {
+  if (!iso) return '暂无活跃记录'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 onMounted(async () => {
   students.value = (await api.get('/mentor/students')).data.data.items
 })
@@ -77,10 +85,14 @@ async function closeTicket(eventId: number) {
       <button
         v-for="student in students"
         :key="student.student_id"
+        class="student-card"
         :data-test="`student-${student.student_id}`"
         @click="select(student.student_id)"
       >
-        学生 #{{ student.student_id }} · {{ (student.access_scopes || []).join('、') }}
+        <strong class="stu-name">{{ student.real_name || `学生 #${student.student_id}` }}</strong>
+        <span class="stu-meta">学号：{{ student.student_no || `****${String(student.student_id).slice(-4)}` }}</span>
+        <span class="stu-meta">最近活跃：{{ formatActive(student.last_active_at) }}</span>
+        <span class="stu-meta">学生 #{{ student.student_id }} · {{ (student.access_scopes || []).join('、') }}</span>
       </button>
       <p v-if="!students.length" class="sub">暂无学生授权。</p>
     </div>
@@ -158,7 +170,10 @@ async function closeTicket(eventId: number) {
 
 <style scoped>
 .wrap { display: grid; gap: 1rem; }
-.student-list { display: flex; flex-wrap: wrap; gap: .6rem; }
+.student-list { display: flex; flex-wrap: wrap; gap: .75rem; }
+.student-card { display: grid; gap: .2rem; text-align: left; padding: .9rem 1.15rem; min-width: 240px; }
+.stu-name { font-size: 1.05rem; color: white; }
+.stu-meta { font-size: .84rem; font-weight: 400; color: #dbeafe; }
 .sub { color: #64748b; }
 .ok { color: #0f766e; font-weight: 700; }
 [role="alert"] { color: #b91c1c; font-weight: 700; }

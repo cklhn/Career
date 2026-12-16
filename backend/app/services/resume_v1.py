@@ -15,7 +15,6 @@ from app.services.resumes import ResumeParser
 
 class ResumeV1Service:
     MEDIA_TYPES = {
-        ".txt": {"text/plain"},
         ".md": {"text/markdown", "text/plain", "text/x-markdown", "application/octet-stream", ""},
         ".pdf": {"application/pdf"},
         ".docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
@@ -27,6 +26,14 @@ class ResumeV1Service:
         "communication_collaboration": {"communication", "product_requirements"},
         "self_management": {"project_execution"},
     }
+    DIMENSION_LABELS = {
+        "professional_knowledge": "专业知识",
+        "practical_research": "实践研究",
+        "problem_solving": "问题解决",
+        "communication_collaboration": "沟通协作",
+        "self_management": "自我管理",
+    }
+    MIN_COVERAGE_RATE = 60.0
 
     def __init__(
         self,
@@ -56,7 +63,7 @@ class ResumeV1Service:
             raise PayloadTooLargeError("简历文件不能超过10 MB")
         suffix = Path(file_name).suffix.lower()
         if suffix not in self.MEDIA_TYPES:
-            raise BizError("RESUME_FILE_INVALID", "仅支持PDF、DOCX、MD和TXT简历", 400)
+            raise BizError("RESUME_FILE_INVALID", "仅支持PDF、DOCX和MD简历", 400)
         if media_type not in self.MEDIA_TYPES[suffix]:
             raise BizError("RESUME_FILE_INVALID", "文件扩展名与MIME类型不一致", 400)
         items = await self._parse_items(file_name, media_type, content)
@@ -227,6 +234,19 @@ class ResumeV1Service:
                     2,
                 )
             dimensions[name] = {"score": score, "evidence_count": len(matched)}
+        coverage_rate = round(covered / len(self.DIMENSION_MAP) * 100, 2)
+        if coverage_rate < self.MIN_COVERAGE_RATE:
+            missing = [
+                self.DIMENSION_LABELS.get(name, name)
+                for name, detail in dimensions.items()
+                if detail["score"] is None
+            ]
+            raise BizError(
+                "COMPETENCY_COVERAGE_INSUFFICIENT",
+                f"当前已确认证据仅覆盖 {covered}/{len(self.DIMENSION_MAP)} 个维度（{coverage_rate:.1f}%），"
+                f"低于 60% 门槛，暂不生成能力画像。请补充以下缺失维度的证据：{'、'.join(missing)}",
+                422,
+            )
         profile = await self.repository.add_profile(
             CompetencyProfileRecord(
                 0,
@@ -234,7 +254,7 @@ class ResumeV1Service:
                 0,
                 dimensions,
                 evidence,
-                covered / len(self.DIMENSION_MAP) * 100,
+                coverage_rate,
                 "1.0",
                 reason,
                 True,

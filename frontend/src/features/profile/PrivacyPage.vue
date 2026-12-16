@@ -12,6 +12,10 @@ const showGrants = ref(false)
 const relations = ref<any[]>([])
 const grantMsg = ref('')
 const grantErr = ref('')
+const mentorName = ref('')
+const mentorLookupErr = ref('')
+const validMin = ref('')
+const validMax = ref('')
 const newGrant = reactive({
   mentor_identifier: 'T20260001',
   valid_to: '',
@@ -19,6 +23,40 @@ const newGrant = reactive({
   scopeProfile: true,
   scopePlan: true,
 })
+
+function formatLocalDateTime(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function initValidityBounds() {
+  const now = new Date()
+  now.setSeconds(0, 0)
+  const def = new Date(now)
+  def.setDate(def.getDate() + 7)
+  def.setHours(23, 59, 0, 0)
+  const max = new Date(now)
+  max.setDate(max.getDate() + 365)
+  max.setHours(23, 59, 0, 0)
+  validMin.value = formatLocalDateTime(now)
+  validMax.value = formatLocalDateTime(max)
+  if (!newGrant.valid_to) {
+    newGrant.valid_to = formatLocalDateTime(def)
+  }
+}
+
+async function lookupMentor() {
+  mentorName.value = ''
+  mentorLookupErr.value = ''
+  const ident = newGrant.mentor_identifier.trim()
+  if (!ident) return
+  try {
+    const res = (await api.get('/mentor-relations/lookup', { params: { identifier: ident } })).data.data
+    mentorName.value = res.real_name || res.identifier
+  } catch {
+    mentorLookupErr.value = '未找到对应工号或 ID 的有效导师'
+  }
+}
 
 async function load() {
   state.value = 'loading'
@@ -45,6 +83,7 @@ async function save() {
 
 async function loadRelations() {
   showGrants.value = true
+  initValidityBounds()
   relations.value = (await api.get('/mentor-relations')).data.data || []
 }
 
@@ -56,10 +95,11 @@ async function createGrant() {
   if (newGrant.scopeProfile) { scopes.push('PROFILE_READ'); cats.push('PROFILE') }
   if (newGrant.scopePlan) { scopes.push('PLAN_READ'); cats.push('PLAN') }
   if (!scopes.length) { grantErr.value = '请至少选择一项授权范围'; return }
+  const normalizedValidTo = newGrant.valid_to ? newGrant.valid_to.slice(0, 10) : null
   try {
     await api.post('/mentor-relations/student-grant', {
       mentor_identifier: newGrant.mentor_identifier.trim(),
-      valid_to: newGrant.valid_to || null,
+      valid_to: normalizedValidTo,
       access_scopes: scopes,
       data_categories: cats,
       purpose: newGrant.purpose,
@@ -67,7 +107,7 @@ async function createGrant() {
     grantMsg.value = '导师授权已创建'
     await loadRelations()
   } catch (err: any) {
-    grantErr.value = err?.response?.data?.message || '创建授权失败，请核对导师工号与有效期'
+    grantErr.value = err?.response?.data?.message || '创建授权失败，请核对导师 ID 与有效期'
   }
 }
 
@@ -119,9 +159,26 @@ onMounted(load)
 
         <div v-if="showGrants" class="grants-body">
           <div class="grant-create">
-            <label>导师工号<input v-model="newGrant.mentor_identifier" placeholder="如 T20260001" /></label>
-            <label>有效期至<input v-model="newGrant.valid_to" type="date" /></label>
-            <label>授权用途<input v-model="newGrant.purpose" /></label>
+            <label class="grant-label">导师 ID
+              <input
+                v-model="newGrant.mentor_identifier"
+                data-test="mentor-identifier"
+                placeholder="如 T20260001"
+                @blur="lookupMentor"
+              />
+              <small v-if="mentorName" class="ok" data-test="mentor-name">导师姓名：{{ mentorName }}</small>
+              <small v-else-if="mentorLookupErr" class="warn">{{ mentorLookupErr }}</small>
+            </label>
+            <label class="grant-label">有效期至
+              <input
+                v-model="newGrant.valid_to"
+                data-test="valid-to"
+                type="datetime-local"
+                :min="validMin"
+                :max="validMax"
+              />
+            </label>
+            <label class="wide">授权用途<input v-model="newGrant.purpose" /></label>
             <div class="checks">
               <label class="inline"><input v-model="newGrant.scopeProfile" type="checkbox" /> 能力画像与档案</label>
               <label class="inline"><input v-model="newGrant.scopePlan" type="checkbox" /> 规划方案与周报</label>
@@ -151,15 +208,20 @@ onMounted(load)
 </template>
 
 <style scoped>
+h2 { margin: 0 0 .5rem; font-size: 36px; line-height: 1.25; }
 .lead { max-width: 760px; color: #64748b; line-height: 1.7; }
-.card { display: grid; max-width: 760px; gap: 1.2rem; margin-top: 1.25rem; padding: 1.5rem; background: white; border: 1px solid #dbe4f0; border-radius: 14px; }
+.card { display: grid; max-width: 820px; gap: 1.2rem; margin-top: 1.25rem; padding: 1.5rem; background: white; border: 1px solid #dbe4f0; border-radius: 14px; }
 label { display: grid; gap: .5rem; }
+.grant-label { font-size: 20px; font-weight: 600; color: #172554; align-content: start; }
+.grant-label input { font-size: 16px; font-weight: 400; }
+.grant-label small { font-size: 13px; }
+.wide { grid-column: 1 / -1; }
 small { color: #64748b; line-height: 1.5; }
 button[type="submit"] { background: #0d9488; margin-right: 1rem; }
-.grants-panel { max-width: 760px; margin-top: 1.5rem; padding: 1.5rem; background: white; }
+.grants-panel { max-width: 820px; margin-top: 1.5rem; padding: 1.5rem; background: white; }
 .grants-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .grants-body { margin-top: 1rem; display: grid; gap: 1rem; }
-.grant-create { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; padding: 1rem; background: #f8fafc; border-radius: 10px; }
+.grant-create { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; padding: 1rem; background: #f8fafc; border-radius: 10px; }
 .checks { grid-column: 1 / -1; display: flex; gap: 1.5rem; }
 .inline { display: inline-flex; align-items: center; gap: .4rem; }
 .grant-list { display: grid; gap: .75rem; }

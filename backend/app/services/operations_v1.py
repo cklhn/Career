@@ -8,8 +8,8 @@ from typing import Any
 from uuid import uuid4
 
 from app.core.errors import BizError, ForbiddenError
-from app.repositories.operations_v1 import OutcomeData
-from app.repositories.planning_v1 import TaskData
+from app.repositories.operations_v1 import InMemoryOperationsV1Repository, OutcomeData
+from app.repositories.planning_v1 import InMemoryPlanningV1Repository, TaskData
 
 
 class OperationsV1Service:
@@ -236,20 +236,53 @@ class OperationsV1Service:
         self._mentor(role)
         today = date.today()
         relations = await self.relations.list_for(mentor_id, "mentor")
-        return [
-            {
-                "student_id": x.student_id,
-                "relation_id": x.relation_id,
-                "access_scopes": x.access_scopes,
-                "data_categories": x.data_categories,
-                "valid_to": x.valid_to,
-            }
-            for x in relations
-            if x.status == "ACTIVE"
-            and x.consent_status == "ACTIVE"
-            and x.valid_from <= today
-            and (x.valid_to is None or x.valid_to >= today)
-        ]
+        items: list[dict] = []
+        for x in relations:
+            if not (
+                x.status == "ACTIVE"
+                and x.consent_status == "ACTIVE"
+                and x.valid_from <= today
+                and (x.valid_to is None or x.valid_to >= today)
+            ):
+                continue
+            user = await self.users.get_by_id(x.student_id) if self.users is not None else None
+            prof = await self.profiles.get(x.student_id) if self.profiles is not None else None
+            student_no = (
+                f"****{prof.student_no[-4:]}"
+                if prof and prof.student_no
+                else f"****{str(x.student_id)[-4:]}"
+            )
+            real_name = (user.real_name if user and user.real_name else "") or f"学生 #{x.student_id}"
+            candidates: list[datetime] = []
+            for dt in (
+                getattr(user, "last_login_at", None),
+                getattr(prof, "updated_at", None),
+            ):
+                if isinstance(dt, datetime):
+                    candidates.append(dt if dt.tzinfo else dt.replace(tzinfo=UTC))
+            if self.planning is not None:
+                for task in await self.planning.list_tasks(x.student_id):
+                    if isinstance(task.completed_at, datetime):
+                        dt = task.completed_at
+                        candidates.append(dt if dt.tzinfo else dt.replace(tzinfo=UTC))
+                for rep in await self.planning.list_reports(x.student_id):
+                    gen = rep.get("generated_at") if isinstance(rep, dict) else None
+                    if isinstance(gen, datetime):
+                        candidates.append(gen if gen.tzinfo else gen.replace(tzinfo=UTC))
+            last_active_at = max(candidates).isoformat() if candidates else None
+            items.append(
+                {
+                    "student_id": x.student_id,
+                    "relation_id": x.relation_id,
+                    "real_name": real_name,
+                    "student_no": student_no,
+                    "last_active_at": last_active_at,
+                    "access_scopes": x.access_scopes,
+                    "data_categories": x.data_categories,
+                    "valid_to": x.valid_to,
+                }
+            )
+        return items
 
     async def mentor_detail(self, mentor_id: int, student_id: int, role: str) -> dict:
         self._mentor(role)
@@ -414,7 +447,42 @@ class OperationsV1Service:
     # ---------------- M10 Admin Dashboard, Dicts, Rules, AI Config & CSV Export ----------------
     async def dashboard(self, role: str) -> dict:
         self._admin(role)
-        return await self.repository.dashboard()
+        result = await self.repository.dashboard()
+        if isinstance(self.repository, InMemoryOperationsV1Repository):
+            if self.users is not None and hasattr(self.users, "list_users"):
+                all_users = await self.users.list_users()
+                result["users"] = len(all_users)
+            if self.profiles is not None and hasattr(self.profiles, "_records"):
+                profile_list = list(self.profiles._records.values())
+                result["students"] = len(profile_list)
+                by_college: dict[str, int] = {}
+                by_major: dict[str, int] = {}
+                for prof in profile_list:
+                    ck = prof.college_code or "未填写"
+                    mk = prof.major_code or "未填写"
+                    by_college[ck] = by_college.get(ck, 0) + 1
+                    by_major[mk] = by_major.get(mk, 0) + 1
+                result["by_college"] = by_college
+                result["by_major"] = by_major
+            if isinstance(self.planning, InMemoryPlanningV1Repository):
+                result["active_goals"] = sum(
+                    1 for g in self.planning.goals.values() if g.goal_status == "ACTIVE"
+                )
+                result["active_plans"] = sum(
+                    1 for p in self.planning.plans.values() if p.plan_status == "ACTIVE"
+                )
+                result["open_tasks"] = sum(
+                    1
+                    for t in self.planning.tasks.values()
+                    if t.status in {"TODO", "DOING", "DELAYED"}
+                )
+                ai_modes: dict[str, int] = {"AGENT": 0, "RULES": 0}
+                for run in self.planning.runs.values():
+                    mode = str(run.generation_mode or "RULES")
+                    ai_modes[mode] = ai_modes.get(mode, 0) + 1
+                result["ai_mode_counts"] = ai_modes
+                result["ai_runs_total"] = len(self.planning.runs)
+        return result
 
     async def dashboard_trend(self, role: str) -> list[dict]:
         self._admin(role)

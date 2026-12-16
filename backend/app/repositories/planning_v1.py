@@ -95,6 +95,26 @@ class TaskData:
     sort_no: int = 0
     milestone_no: int | None = None
     depends_on: list[int] | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+def _local_date(dt: datetime) -> date:
+    return dt.astimezone().date() if dt.tzinfo else dt.date()
+
+
+def _task_in_week(task: TaskData, start: date, end: date, checked_task_ids: set[int]) -> bool:
+    if task.task_id in checked_task_ids:
+        return True
+    if task.completed_at is not None and start <= _local_date(task.completed_at) <= end:
+        return True
+    created_date = _local_date(task.created_at) if task.created_at is not None else date.today()
+    if created_date > end:
+        return False
+    if task.due_date is not None and start <= task.due_date <= end:
+        return True
+    if start <= created_date <= end:
+        return True
+    return False
 
 
 class InMemoryPlanningV1Repository:
@@ -239,7 +259,13 @@ class InMemoryPlanningV1Repository:
         ]
 
     async def weekly_metrics(self, student_id: int, start: date, end: date) -> dict:
-        tasks = await self.list_tasks(student_id)
+        checked_task_ids = {
+            int(x["task_id"])
+            for x in self.checkins.values()
+            if x["student_id"] == student_id and start <= x["checkin_date"] <= end
+        }
+        all_tasks = await self.list_tasks(student_id)
+        tasks = [x for x in all_tasks if _task_in_week(x, start, end, checked_task_ids)]
         completed = sum(x.status == "DONE" for x in tasks)
         delayed = sum(x.status == "DELAYED" for x in tasks)
         actual = sum(
@@ -555,7 +581,19 @@ class SqlAlchemyPlanningV1Repository:
         return [_checkin(x) for x in rows]
 
     async def weekly_metrics(self, student_id: int, start: date, end: date) -> dict:
-        tasks = await self.list_tasks(student_id)
+        checked_rows = (
+            await self.session.scalars(
+                select(TaskCheckin.task_id)
+                .where(
+                    TaskCheckin.student_id == student_id,
+                    TaskCheckin.checkin_date.between(start, end),
+                )
+                .distinct()
+            )
+        ).all()
+        checked_task_ids = {int(tid) for tid in checked_rows if tid is not None}
+        all_tasks = await self.list_tasks(student_id)
+        tasks = [x for x in all_tasks if _task_in_week(x, start, end, checked_task_ids)]
         completed = sum(x.status == "DONE" for x in tasks)
         delayed = sum(x.status == "DELAYED" for x in tasks)
         actual = await self.session.scalar(
@@ -789,6 +827,7 @@ def _task(x):
         sort_no=x.sort_no,
         milestone_no=x.milestone_no,
         depends_on=x.depends_on,
+        created_at=x.created_at or datetime.now(UTC),
     )
 
 

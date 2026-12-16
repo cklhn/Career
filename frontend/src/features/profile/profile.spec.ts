@@ -88,4 +88,42 @@ describe('新版学生档案与隐私设置', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('无权访问')
     expect(wrapper.find('form').exists()).toBe(false)
   })
+
+  it('校验院系长度、入学年份范围和每周 1–40 小时边界', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { data: profile } })
+    const put = vi.spyOn(api, 'put').mockResolvedValue({ data: { data: profile } })
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+
+    await wrapper.get('[data-test="major-code"]').setValue('B'.repeat(51))
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('[role="alert"]').text()).toContain('50')
+
+    await wrapper.get('[data-test="major-code"]').setValue('SE')
+    await wrapper.get('[data-test="hours"]').setValue('41')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('[role="alert"]').text()).toContain('1–40')
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('导师授权展开后默认 7 天后 23:59 并支持失焦回显导师姓名', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/students/me/profile') return { data: { data: profile } }
+      if (url === '/mentor-relations') return { data: { data: [] } }
+      if (url === '/mentor-relations/lookup') return { data: { data: { mentor_id: 1002, identifier: 'T20260001', real_name: '演示导师' } } }
+      return { data: { data: {} } }
+    })
+    const wrapper = mount(PrivacyPage)
+    await flushPromises()
+
+    await wrapper.get('[data-test="load-grants"]').trigger('click')
+    await flushPromises()
+    const validInput = wrapper.get('[data-test="valid-to"]')
+    expect(validInput.attributes('type')).toBe('datetime-local')
+    expect((validInput.element as HTMLInputElement).value).toMatch(/T23:59$/)
+
+    await wrapper.get('[data-test="mentor-identifier"]').trigger('blur')
+    await flushPromises()
+    expect(wrapper.get('[data-test="mentor-name"]').text()).toContain('演示导师')
+  })
 })

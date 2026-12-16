@@ -82,6 +82,37 @@ const testingAi = ref(false)
 
 // System Admin: audits
 const audits = ref<any[]>([])
+const auditTotal = ref(0)
+const auditOffset = ref(0)
+const auditLimit = 20
+const auditAction = ref('')
+const auditKeyword = ref('')
+const auditActionOptions = [
+  'LOGIN_SUCCESS',
+  'LOGIN_FAILED',
+  'USER_REGISTER',
+  'PROFILE_UPDATE',
+  'PREFERENCE_UPDATE',
+  'MENTOR_RELATION_CREATE',
+  'MENTOR_CONSENT_UPDATE',
+  'ASSESSMENT_SUBMIT',
+  'RESUME_CONFIRM',
+  'COMPETENCY_PROFILE_RECOMPUTE',
+  'GOAL_CREATE',
+  'PLAN_GENERATE',
+  'PLAN_ACTIVATE',
+  'TASK_CHECKIN',
+  'WEEKLY_REPORT_GENERATE',
+  'SCALE_CREATE',
+  'SCALE_UPDATE',
+  'SCALE_DELETE',
+  'DICT_PUBLISH',
+  'STUDENT_EXPORT_MASKED',
+]
+const auditPage = computed(() => Math.floor(auditOffset.value / auditLimit) + 1)
+const auditTotalPages = computed(() => Math.max(1, Math.ceil(auditTotal.value / auditLimit)))
+const positionTargets = computed(() => targets.value.filter((t) => (t.target_type || 'POSITION') === 'POSITION'))
+const programTargets = computed(() => targets.value.filter((t) => t.target_type === 'PROGRAM'))
 
 const definitions = [
   { key: 'students', label: '学生', color: '#2563eb' },
@@ -124,11 +155,21 @@ const roleLabels: Record<string, string> = {
   admin: '系统管理员',
 }
 
+async function loadPositionCatalog() {
+  try {
+    const res = await api.get('/targets', { params: { target_type: 'POSITION' } })
+    targets.value = res?.data?.data?.items || []
+  } catch {
+    // 离线单测未模拟 /targets 时保持空列表
+  }
+}
+
 onMounted(async () => {
   if (isSystemAdmin.value) {
-    await openScales()
+    await Promise.all([openScales(), loadPositionCatalog()])
   } else {
     data.value = (await api.get('/admin/dashboard')).data.data
+    await loadPositionCatalog()
   }
 })
 
@@ -141,6 +182,7 @@ async function openDashboard() {
   tab.value = 'dashboard'
   clearMsgs()
   data.value = (await api.get('/admin/dashboard')).data.data
+  await loadPositionCatalog()
 }
 
 async function exportStudents() {
@@ -410,10 +452,24 @@ async function testAi() {
   }
 }
 
+async function fetchAudits(offset = 0) {
+  auditOffset.value = Math.max(0, offset)
+  const params: Record<string, string | number> = {
+    limit: auditLimit,
+    offset: auditOffset.value,
+  }
+  if (auditAction.value) params.action_code = auditAction.value
+  if (auditKeyword.value.trim()) params.keyword = auditKeyword.value.trim()
+  const resp = await api.get('/audit-events', { params })
+  audits.value = resp.data.data || []
+  const headerTotal = Number(resp.headers?.['x-total-count'])
+  auditTotal.value = Number.isFinite(headerTotal) ? headerTotal : audits.value.length
+}
+
 async function openAudit() {
   tab.value = 'audit'
   clearMsgs()
-  audits.value = (await api.get('/audit-events?limit=50')).data.data || []
+  await fetchAudits(0)
 }
 </script>
 
@@ -467,6 +523,18 @@ async function openAudit() {
           <EChartBox :option="distributionOption" height="240px" />
         </article>
       </div>
+      <article class="panel" data-test="position-catalog">
+        <div class="heading">
+          <h3>岗位目录</h3>
+          <small class="sub">只读核验视图 · 共 {{ positionTargets.length }} 个岗位</small>
+        </div>
+        <div class="dict-grid">
+          <span v-for="t in positionTargets" :key="t.target_id" class="dict-chip">
+            <strong>{{ t.target_name }}</strong> · <code>{{ t.target_code }}</code>（{{ t.status || 'PUBLISHED' }}）
+          </span>
+        </div>
+        <p v-if="!positionTargets.length" class="sub">暂无岗位目录数据。</p>
+      </article>
       <article v-if="exported.length" class="export-card">
         <h3>脱敏学生数据（已记录审计日志）</h3>
         <p v-for="item in exported" :key="item.student_id">{{ item.student_no }} · {{ item.real_name }} · {{ item.major_code }} · 完整度 {{ item.profile_completeness ?? '-' }}%</p>
@@ -489,9 +557,28 @@ async function openAudit() {
           <button type="button" @click="createTarget">保存目标草稿</button>
         </div>
       </article>
+      <article class="panel" data-test="position-catalog">
+        <div class="heading">
+          <h3>岗位目录</h3>
+          <small class="sub">共 {{ positionTargets.length }} 条就业岗位</small>
+        </div>
+        <div v-for="t in positionTargets" :key="t.target_id" class="list-row">
+          <div>
+            <strong>{{ t.target_name }}</strong>（<code>{{ t.target_code }}</code> · {{ t.target_type }} · {{ t.status }}）
+            <p class="sub">来源：{{ t.source_name }} · 核验：{{ t.verified_at }}</p>
+          </div>
+          <div class="head-ops">
+            <button v-if="t.status !== 'PUBLISHED'" type="button" @click="setTargetStatus(t.target_id, 'PUBLISHED')">发布</button>
+            <button v-if="t.status === 'PUBLISHED'" type="button" class="secondary" @click="setTargetStatus(t.target_id, 'EXPIRED')">置为过期</button>
+          </div>
+        </div>
+      </article>
       <article class="panel">
-        <h3>目标库目录（共 {{ targets.length }} 条）</h3>
-        <div v-for="t in targets" :key="t.target_id" class="list-row">
+        <div class="heading">
+          <h3>升学院校项目目录</h3>
+          <small class="sub">共 {{ programTargets.length }} 条升学项目</small>
+        </div>
+        <div v-for="t in programTargets" :key="t.target_id" class="list-row">
           <div>
             <strong>{{ t.target_name }}</strong>（<code>{{ t.target_code }}</code> · {{ t.target_type }} · {{ t.status }}）
             <p class="sub">来源：{{ t.source_name }} · 核验：{{ t.verified_at }}</p>
@@ -544,6 +631,30 @@ async function openAudit() {
 
     <!-- System Admin: Custom Assessment Scales CRUD -->
     <template v-else-if="tab === 'scales'">
+      <div class="grid2">
+        <article class="panel" data-test="scale-versions">
+          <div class="heading">
+            <h3>量表版本</h3>
+            <small class="sub">只读核验视图 · 共 {{ scales.length }} 套</small>
+          </div>
+          <div class="dict-grid">
+            <span v-for="s in scales" :key="s.scale_dict_id" class="dict-chip">
+              <strong>{{ s.name }}</strong> · <code>{{ s.code }}@{{ s.version }}</code>（{{ s.item_count }} 题）
+            </span>
+          </div>
+        </article>
+        <article class="panel" data-test="position-catalog">
+          <div class="heading">
+            <h3>岗位目录</h3>
+            <small class="sub">只读核验视图 · 共 {{ positionTargets.length }} 个岗位</small>
+          </div>
+          <div class="dict-grid">
+            <span v-for="t in positionTargets" :key="t.target_id" class="dict-chip">
+              <strong>{{ t.target_name }}</strong> · <code>{{ t.target_code }}</code>
+            </span>
+          </div>
+        </article>
+      </div>
       <article class="panel">
         <div class="heading">
           <div>
@@ -588,7 +699,7 @@ async function openAudit() {
         <h3>现有测评套卷目录（共 {{ scales.length }} 套）</h3>
         <div v-for="s in scales" :key="s.scale_dict_id" class="list-row">
           <div>
-            <strong>{{ s.name }}</strong>（<code>{{ s.code }}</code> · {{ s.kind }} · v{{ s.version }} · {{ s.item_count }} 题 · {{ s.status === 'ACTIVE' ? '已启用' : '已停用/归档' }}）
+            <strong>{{ s.name }}</strong>（<code>{{ s.code }}@{{ s.version }}</code> · {{ s.kind }} · v{{ s.version }} · {{ s.item_count }} 题 · {{ s.status === 'ACTIVE' ? '已启用' : '已停用/归档' }}）
             <p class="sub">{{ s.description || '无附加说明' }}</p>
           </div>
           <div class="head-ops">
@@ -657,14 +768,32 @@ async function openAudit() {
 
     <!-- System Admin: Audit Log -->
     <article v-else class="panel">
-      <h3>安全审计日志（仅系统管理员只读可见，最近 50 条）</h3>
-      <div v-for="ev in audits" :key="ev.event_id" class="list-row">
+      <h3>安全审计日志（仅系统管理员只读可见，每页 20 条，共 {{ auditTotal }} 条）</h3>
+      <div class="audit-toolbar">
+        <select v-model="auditAction" data-test="audit-action-filter" @change="fetchAudits(0)">
+          <option value="">全部事件类型</option>
+          <option v-for="code in auditActionOptions" :key="code" :value="code">{{ code }}</option>
+        </select>
+        <input
+          v-model="auditKeyword"
+          data-test="audit-keyword"
+          placeholder="搜索动作、模块或对象关键词"
+          @keyup.enter="fetchAudits(0)"
+        />
+        <button type="button" @click="fetchAudits(0)">筛选</button>
+      </div>
+      <div v-for="ev in audits" :key="ev.event_id" class="list-row" data-test="audit-row">
         <div>
           <strong>{{ ev.action_code }}</strong> · 模块 {{ ev.module_code || '-' }} · 结果 {{ ev.result }}
           <p class="sub">操作者 #{{ ev.actor_id || '-' }}（{{ ev.actor_role || '-' }}）· 对象 {{ ev.biz_type }}#{{ ev.biz_id }} · {{ ev.created_at }}</p>
         </div>
       </div>
-      <p v-if="!audits.length" class="sub">暂无审计事件。</p>
+      <p v-if="!audits.length" class="sub">暂无匹配的审计事件。</p>
+      <div class="pager">
+        <button type="button" class="secondary" :disabled="auditOffset === 0" data-test="audit-prev" @click="fetchAudits(auditOffset - auditLimit)">上一页</button>
+        <span class="sub">第 {{ auditPage }} / {{ auditTotalPages }} 页（共 {{ auditTotal }} 条）</span>
+        <button type="button" class="secondary" :disabled="auditOffset + auditLimit >= auditTotal" data-test="audit-next" @click="fetchAudits(auditOffset + auditLimit)">下一页</button>
+      </div>
     </article>
   </section>
 </template>
@@ -703,5 +832,7 @@ label { display: grid; gap: .35rem; }
 .danger { background: #fee2e2; color: #b91c1c; box-shadow: none; }
 .ok { color: #0f766e; font-weight: 700; }
 .err { color: #b91c1c; font-weight: 700; }
-@media (max-width: 960px) { .cards, .grid2, .grid3, .q-row { grid-template-columns: 1fr; } }
+.audit-toolbar { display: grid; grid-template-columns: 240px 1fr auto; gap: .6rem; align-items: center; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-top: .5rem; }
+@media (max-width: 960px) { .cards, .grid2, .grid3, .q-row, .audit-toolbar { grid-template-columns: 1fr; } }
 </style>

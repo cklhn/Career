@@ -11,6 +11,8 @@ const items = ref<Item[]>([])
 const answers = reactive<Record<string, number>>({})
 const confirming = ref(false)
 const submitted = ref(false)
+const cooldownMessage = ref('')
+const latestReportId = ref<number | null>(null)
 const recordId = ref<number | null>(null)
 const progress = computed(() => `${Object.keys(answers).length} / ${items.value.length}`)
 
@@ -32,15 +34,34 @@ const scoreLabels: Record<number, string> = {
 }
 
 async function load() {
-  const [scale, draft] = await Promise.all([
-    api.get(`/scales/${props.scaleId}`),
-    api.post('/assessments', { scale_dict_id: Number(props.scaleId) }),
-  ])
+  cooldownMessage.value = ''
+  const scale = await api.get(`/scales/${props.scaleId}`)
   name.value = scale.data.data.name
   description.value = scale.data.data.description || ''
-  items.value = scale.data.data.questions
-  recordId.value = draft.data.data.record_id
-  Object.assign(answers, draft.data.data.answers)
+  try {
+    const draft = await api.post('/assessments', { scale_dict_id: Number(props.scaleId) })
+    items.value = scale.data.data.questions
+    recordId.value = draft.data.data.record_id
+    Object.assign(answers, draft.data.data.answers)
+  } catch (err: any) {
+    items.value = []
+    if (err?.response?.status === 409) {
+      cooldownMessage.value =
+        err?.response?.data?.message || '该量表需间隔 90 天才可重测，当前仍在冷却期内。'
+      try {
+        const hist = (await api.get('/assessments')).data.data || []
+        const latest = hist.find(
+          (r: any) =>
+            Number(r.scale_dict_id) === Number(props.scaleId) && r.record_status === 'SUBMITTED',
+        )
+        latestReportId.value = latest?.record_id ?? null
+      } catch {
+        latestReportId.value = null
+      }
+    } else {
+      cooldownMessage.value = err?.response?.data?.message || '无法启动测评，请稍后重试。'
+    }
+  }
 }
 async function answer(id: string, value: number) {
   answers[id] = value
@@ -58,6 +79,15 @@ onMounted(load)
   <section>
     <h2>{{ name }}</h2>
     <p v-if="description" class="desc">{{ description }}</p>
+    <article v-if="cooldownMessage" role="alert" class="cooldown-box" data-test="cooldown-alert">
+      <strong>重测冷却提示</strong>
+      <p>{{ cooldownMessage }}</p>
+      <div class="cooldown-links">
+        <RouterLink v-if="latestReportId" :to="`/assessment-reports/${latestReportId}`">查看最近一次测评报告 →</RouterLink>
+        <RouterLink to="/assessments">返回职业测评中心</RouterLink>
+      </div>
+    </article>
+    <template v-else>
     <p aria-live="polite" class="progress">作答进度 {{ progress }}（1 = 非常不符合，5 = 非常符合，每选一题自动保存草稿）</p>
     <article v-for="(item, idx) in items" :key="item.id" class="q-card">
       <div class="q-head">
@@ -89,6 +119,7 @@ onMounted(load)
       <p>提交成功！测评结果已纳入你的生涯画像。</p>
       <RouterLink v-if="recordId" :to="`/assessment-reports/${recordId}`">立即查看测评报告 →</RouterLink>
     </div>
+    </template>
   </section>
 </template>
 
@@ -107,4 +138,7 @@ onMounted(load)
 .dialog { margin-top: 1rem; padding: 1.25rem; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 12px; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .secondary { background: #e2e8f0; color: #334155; box-shadow: none; }
 .done-box { margin-top: 1rem; padding: 1rem; background: #ecfdf5; border-radius: 10px; font-weight: 700; color: #0f766e; }
+.cooldown-box { margin-top: 1rem; padding: 1.5rem; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 12px; color: #92400e; display: grid; gap: .6rem; }
+.cooldown-links { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.cooldown-links a { color: #1d4ed8; font-weight: 700; }
 </style>

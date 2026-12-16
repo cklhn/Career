@@ -163,6 +163,7 @@ onMounted(load)
 <style scoped>
 .wrap { display: grid; gap: 1rem; }
 .head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; }
+.head h2 { font-size: 36px; line-height: 1.25; margin: 0 0 .35rem; }
 .head-actions { display: flex; gap: .6rem; align-items: center; }
 .sub { color: #64748b; }
 .panel, .task-card { padding: 1.25rem; background: white; display: grid; gap: .65rem; }

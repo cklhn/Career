@@ -7,7 +7,7 @@ describe('新版规划生成与激活', () => {
   beforeEach(() => vi.restoreAllMocks())
   it('没有主目标时禁止生成', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { items: [] } } })
-    const wrapper = mount(PlanningPage); await flushPromises()
+    const wrapper = mount(PlanningPage, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } }); await flushPromises()
     await wrapper.get('[data-test="generate"]').trigger('click')
     expect(wrapper.get('[role="alert"]').text()).toContain('主目标')
   })
@@ -16,7 +16,7 @@ describe('新版规划生成与激活', () => {
     const post = vi.spyOn(api, 'post')
       .mockResolvedValueOnce({ data: { data: { run_status: 'COMPLETED', plan_id: 2, plan: { plan_content: { title: '软件工程师成长规划', summary: '逐步执行' }, milestones: [{ no: 1, title: '夯实能力', due_date: '2027-01-01' }] } } } })
       .mockResolvedValueOnce({ data: { data: { plan_status: 'ACTIVE' } } })
-    const wrapper = mount(PlanningPage); await flushPromises()
+    const wrapper = mount(PlanningPage, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } }); await flushPromises()
     await wrapper.get('[data-test="generate"]').trigger('click'); await flushPromises()
     expect(wrapper.text()).toContain('软件工程师成长规划')
     await wrapper.get('[data-test="prepare-activate"]').trigger('click')

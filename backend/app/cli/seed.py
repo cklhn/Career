@@ -121,6 +121,11 @@ async def seed_v1_database(session: AsyncSession) -> dict[str, int]:
                     is_current=True,
                 )
             )
+    legacy_scale_codes = {
+        "demo-riasec": "INTEREST",
+        "demo-work-values": "WORK_VALUES",
+        "demo-work-style": "TRAIT",
+    }
     for sort_no, scale in enumerate(build_v1_scale_specs(), start=1):
         existing = await session.scalar(
             select(SysDict).where(
@@ -129,6 +134,17 @@ async def seed_v1_database(session: AsyncSession) -> dict[str, int]:
                 SysDict.version_no == scale.version,
             )
         )
+        if existing is None and scale.code in legacy_scale_codes:
+            legacy = await session.scalar(
+                select(SysDict).where(
+                    SysDict.dict_type == "SCALE",
+                    SysDict.item_code == legacy_scale_codes[scale.code],
+                    SysDict.version_no == scale.version,
+                )
+            )
+            if legacy is not None:
+                legacy.item_code = scale.code
+                existing = legacy
         if existing is None:
             session.add(
                 SysDict(

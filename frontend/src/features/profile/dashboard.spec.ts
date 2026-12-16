@@ -24,8 +24,12 @@ describe('学生成长概览图表', () => {
       return { data: { data: data[url] } }
     })
 
-    const wrapper = mount(DashboardPage)
+    const wrapper = mount(DashboardPage, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
+
+    expect(wrapper.get('[data-test="guide-profile"]').text()).toContain('完善档案')
+    expect(wrapper.get('[data-test="guide-assessments"]').text()).toContain('完成测评')
+    expect(wrapper.get('[data-test="guide-targets"]').text()).toContain('选择职业目标')
 
     expect(wrapper.get('[data-test="completion-ring"]').attributes('style')).toContain('--value: 50')
     expect(wrapper.get('[data-test="task-summary"]').text()).toContain('2 / 4')

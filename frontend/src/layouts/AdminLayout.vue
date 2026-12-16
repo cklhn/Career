@@ -18,8 +18,9 @@ async function logout() {
   <main :class="['role-layout', isSystemAdmin ? 'sys-theme' : 'emp-theme']">
     <div class="role-bar">
       <div>
-        <span class="badge">{{ isSystemAdmin ? 'SYSTEM ADMIN CONSOLE' : 'EMPLOYMENT CENTER WORKSPACE' }}</span>
-        <h2>{{ isSystemAdmin ? '系统管理与安全配置台' : '就业指导中心工作台' }}</h2>
+        <span class="badge">{{ isSystemAdmin ? 'SYSTEM ADMIN · 系统管理与安全配置' : 'EMPLOYMENT CENTER · 就业指导中心业务运营' }}</span>
+        <h2>管理员控制台</h2>
+        <p class="readonly-note" data-test="readonly-note">以下信息仅供只读核验。</p>
         <p class="desc">
           {{ isSystemAdmin
             ? '系统治理职责：职业测评套卷管理、全站账号与权限管理、DeepSeek AI 参数配置、数据字典发布与只读安全审计。'
@@ -34,10 +35,11 @@ async function logout() {
 
 <style scoped>
 .role-layout { padding: 1.5rem 2rem; }
-.sys-theme { border-top: 4px solid #f59e0b; }
-.emp-theme { border-top: 4px solid #0d9488; }
+.sys-theme { border-top: 3px solid #f59e0b; }
+.emp-theme { border-top: 3px solid #f59e0b; }
 .role-bar { max-width: 1280px; margin: 0 auto 1.25rem; display: flex; justify-content: space-between; align-items: start; gap: 1rem; flex-wrap: wrap; }
-.role-bar h2 { margin: .2rem 0 .25rem; }
+.role-bar h2 { margin: .2rem 0 .25rem; font-size: 36px; line-height: 1.25; }
+.readonly-note { margin: 0 0 .25rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: .25rem .65rem; display: inline-block; font-size: .88rem; font-weight: 600; }
 .desc { margin: 0; color: #64748b; font-size: .9rem; }
 .sys-theme .badge { color: #d97706; font-size: .75rem; font-weight: 800; letter-spacing: .12em; }
 .emp-theme .badge { color: #0f766e; font-size: .75rem; font-weight: 800; letter-spacing: .12em; }

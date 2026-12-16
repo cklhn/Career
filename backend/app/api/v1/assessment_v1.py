@@ -105,8 +105,21 @@ def _draft(item) -> dict:
 # ---------------- Student Scale & Assessment Endpoints ----------------
 @router.get("/scales", response_model=Result[list[dict]])
 async def scales(request: Request, user: Annotated[CurrentUser, Depends(current_user)]):
-    _student(user)
-    items = [_scale(item) for item in await _service(request).list_scales()]
+    student_id = _student(user)
+    service = _service(request)
+    cooldowns = await service.cooldown_map(student_id)
+    items = []
+    for item in await service.list_scales():
+        entry = _scale(item)
+        cd = cooldowns.get(item.scale_dict_id)
+        if cd:
+            entry.update(cd)
+        else:
+            entry["in_cooldown"] = False
+            entry["cooldown_until"] = None
+            entry["cooldown_remaining_days"] = 0
+            entry["latest_record_id"] = None
+        items.append(entry)
     return success(items, request.state.trace_id)
 
 

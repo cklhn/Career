@@ -84,16 +84,45 @@ async function load() {
 
 async function save() {
   saved.value = false
-  if (form.available_hours < 0 || form.available_hours > 168) {
-    error.value = '每周可用时间必须在 0–168 小时之间'
+  error.value = ''
+  const college = (form.college_code || '').trim()
+  const major = (form.major_code || '').trim()
+  const grade = (form.grade_level || '').trim()
+  if (college.length > 50) {
+    error.value = '院系长度不能超过 50 个字符'
     return
   }
-  error.value = ''
+  if (major.length > 50) {
+    error.value = '专业长度不能超过 50 个字符'
+    return
+  }
+  if (grade) {
+    const match = grade.match(/^(\d+)级?$/)
+    if (match) {
+      const year = Number(match[1])
+      const currentYear = new Date().getFullYear()
+      if (match[1].length !== 4 || year < 2000 || year > currentYear) {
+        error.value = `入学年份须在 2000 至 ${currentYear} 之间`
+        return
+      }
+    }
+  }
+  if (form.available_hours < 1 || form.available_hours > 40) {
+    error.value = '每周可用小时必须在 1–40 小时之间'
+    return
+  }
   const cities = newCity.value.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean)
   form.constraints = { ...form.constraints, preferred_cities: cities }
-  const response = await api.put('/students/me/profile', { ...form })
-  applyProfile(response.data.data)
-  saved.value = true
+  try {
+    const response = await api.put('/students/me/profile', { ...form })
+    applyProfile(response.data.data)
+    saved.value = true
+  } catch (err: any) {
+    error.value =
+      err?.response?.data?.message ||
+      err?.response?.data?.detail?.[0]?.msg ||
+      '保存失败，请核对档案输入范围'
+  }
 }
 
 onMounted(load)
@@ -107,13 +136,13 @@ onMounted(load)
     </header>
     <AsyncState :state="state" error="档案加载失败或当前账号无权访问" @retry="load">
       <form class="form-grid" @submit.prevent="save">
-        <label>学院代码<input v-model="form.college_code" placeholder="如 CS" /></label>
-        <label>专业代码<input v-model="form.major_code" data-test="major-code" placeholder="如 SE" /></label>
-        <label>年级<input v-model="form.grade_level" placeholder="如 大四" /></label>
+        <label>院系<input v-model="form.college_code" placeholder="如 计算机学院 或 CS" /></label>
+        <label>专业<input v-model="form.major_code" data-test="major-code" placeholder="如 软件工程 或 SE" /></label>
+        <label>年级<input v-model="form.grade_level" placeholder="如 2023 或 大四" /></label>
         <label>学历层次<select v-model="form.degree_level"><option value="BACHELOR">本科</option><option value="MASTER">硕士</option><option value="DOCTOR">博士</option></select></label>
         <label>GPA<input v-model.number="form.gpa_value" type="number" min="0" :max="form.gpa_scale" step="0.01" /></label>
         <label>GPA 满分<input v-model.number="form.gpa_scale" type="number" min="1" step="0.1" /></label>
-        <label>每周可用小时<input v-model.number="form.available_hours" data-test="hours" type="number" min="0" max="168" /></label>
+        <label>每周可用小时<input v-model.number="form.available_hours" data-test="hours" type="number" min="1" max="40" step="0.5" /></label>
         <label>期望发展城市（逗号或顿号分隔）<input v-model="newCity" placeholder="如 上海、杭州、北京" /></label>
 
         <div class="wide skill-box">
@@ -146,10 +175,11 @@ onMounted(load)
 
 <style scoped>
 .page-heading { display: flex; justify-content: space-between; gap: 1rem; align-items: end; margin-bottom: 1.25rem; }
-.page-heading h2 { margin-bottom: .25rem; } .page-heading p, .metadata { color: #64748b; }
+.page-heading h2 { margin: 0 0 .25rem; font-size: 36px; line-height: 1.25; } .page-heading p, .metadata { color: #64748b; }
 .metadata { padding: .55rem .8rem; background: #ecfdf5; border-radius: 999px; white-space: nowrap; }
 .form-grid { display: grid; max-width: 820px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; padding: 1.5rem; background: white; border-radius: 14px; border: 1px solid #dbe4f0; }
-label { display: grid; gap: .4rem; color: #334155; }
+label { display: grid; gap: .4rem; color: #334155; font-size: 20px; font-weight: 600; }
+label input, label select, label textarea { font-size: 16px; font-weight: 400; }
 .wide { grid-column: 1 / -1; } .actions { display: flex; align-items: center; gap: 1rem; }
 button[type="submit"] { background: #0d9488; }
 .secondary { background: #e2e8f0; color: #1e293b; box-shadow: none; }

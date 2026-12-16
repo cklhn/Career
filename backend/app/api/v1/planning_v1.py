@@ -15,7 +15,7 @@ router = APIRouter(tags=["职业规划与成长"])
 class GoalCreate(BaseModel):
     target_id: int
     target_date: date | None = None
-    weekly_hours: float = Field(default=5, ge=1, le=168)
+    weekly_hours: float = Field(default=5, ge=1, le=40)
     is_primary: bool = True
     priority_weight: float = Field(default=1, ge=0.01, le=9.99)
     constraints: dict | None = None
@@ -27,7 +27,7 @@ class GoalCreate(BaseModel):
 
 class GoalUpdate(BaseModel):
     target_date: date | None = None
-    weekly_hours: float | None = Field(default=None, ge=1, le=168)
+    weekly_hours: float | None = Field(default=None, ge=1, le=40)
     is_primary: bool | None = None
     priority_weight: float | None = Field(default=None, ge=0.01, le=9.99)
     constraints: dict | None = None
@@ -55,7 +55,7 @@ class ReplanCreate(BaseModel):
     change_reason_code: Literal[
         "PROFILE_CHANGED", "GOAL_CHANGED", "MENTOR_ADVICE", "STUDENT_EDIT", "OTHER"
     ] = "STUDENT_EDIT"
-    weekly_hours: float | None = Field(default=None, ge=1, le=168)
+    weekly_hours: float | None = Field(default=None, ge=1, le=40)
     target_date: date | None = None
 
 

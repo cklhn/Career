@@ -8,6 +8,10 @@ import { useSessionStore } from '../../app/session'
 const mode = ref<'login' | 'register'>('login')
 const identifier = ref('')
 const password = ref('')
+const identifierInput = ref<HTMLInputElement | null>(null)
+const passwordInput = ref<HTMLInputElement | null>(null)
+const identifierError = ref('')
+const passwordError = ref('')
 const showPassword = ref(false)
 const submitting = ref(false)
 const errorMessage = ref('')
@@ -30,6 +34,20 @@ const regForm = reactive({
 
 const session = useSessionStore()
 const router = useRouter()
+
+function validateIdentifier() {
+  const len = identifier.value.length
+  const msg = len > 32 ? `学号或账号最多 32 个字符（当前 ${len}/32）` : ''
+  identifierError.value = msg
+  identifierInput.value?.setCustomValidity(msg)
+}
+
+function validatePassword() {
+  const len = password.value.length
+  const msg = len > 0 && len < 8 ? '密码长度不能少于 8 位' : ''
+  passwordError.value = msg
+  passwordInput.value?.setCustomValidity(msg)
+}
 
 function redirectByRole() {
   const destination = session.role === 'student'
@@ -121,13 +139,37 @@ async function submitReset() {
     <template v-if="mode === 'login'">
       <h2>登录职业规划系统</h2>
       <p class="hint">演示账号：学生 20260001、导师 T20260001、就业中心 E20260001、系统管理员 admin；统一密码 Demo!2026。</p>
-      <form @submit.prevent="submit">
-        <label>学号或账号<input v-model="identifier" data-test="identifier" autocomplete="username" placeholder="请输入学号或工号" /></label>
+      <form class="login-form" @submit.prevent="submit">
+        <label>学号或账号
+          <input
+            ref="identifierInput"
+            v-model="identifier"
+            data-test="identifier"
+            autocomplete="username"
+            required
+            placeholder="请输入学号或工号"
+            @input="validateIdentifier"
+            @blur="validateIdentifier"
+          />
+          <small v-if="identifierError" class="field-error" data-test="identifier-error">{{ identifierError }}</small>
+        </label>
         <label>密码
           <div class="pwd-row">
-            <input v-model="password" data-test="password" :type="showPassword ? 'text' : 'password'" autocomplete="current-password" placeholder="请输入密码" />
+            <input
+              ref="passwordInput"
+              v-model="password"
+              data-test="password"
+              :type="showPassword ? 'text' : 'password'"
+              minlength="8"
+              required
+              autocomplete="current-password"
+              placeholder="请输入密码"
+              @input="validatePassword"
+              @blur="validatePassword"
+            />
             <button type="button" class="toggle-btn" @click="showPassword = !showPassword">{{ showPassword ? '隐藏' : '显示' }}</button>
           </div>
+          <small v-if="passwordError" class="field-error" data-test="password-error">{{ passwordError }}</small>
         </label>
         <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
         <button :disabled="submitting" type="submit">{{ submitting ? '登录中…' : '登录' }}</button>
@@ -181,7 +223,11 @@ async function submitReset() {
 </template>
 
 <style scoped>
-.login-card { width: min(500px, calc(100% - 2rem)); margin: 2.5rem auto; padding: 2rem; border-radius: 16px; background: white; box-shadow: 0 16px 40px #1e3a8a1f; }
+.login-card { width: min(830px, calc(100% - 2rem)); margin: 2.5rem auto; padding: 2.5rem; border-radius: 16px; background: white; box-shadow: 0 16px 40px #1e3a8a1f; }
+.login-card h2 { font-size: 36px; margin: 0 0 .5rem; line-height: 1.25; }
+.login-form label { font-size: 20px; font-weight: 600; color: #172554; }
+.login-form input, .login-form .toggle-btn { font-size: 16px; font-weight: 400; }
+.field-error { color: #b91c1c; font-size: 14px; font-weight: 500; }
 .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-bottom: 1.25rem; }
 .mode-tabs button, .role-switch button { background: #f1f5f9; color: #334155; box-shadow: none; font-weight: 700; }
 .mode-tabs button.active { background: #1e3a8a; color: white; }

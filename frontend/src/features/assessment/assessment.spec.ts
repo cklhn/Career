@@ -17,7 +17,10 @@ describe('职业测评流程', () => {
       ] } } })
     vi.spyOn(api, 'post').mockResolvedValue({ data: { data: { record_id: 9, answers: { q1: 4 } } } })
     const save = vi.spyOn(api, 'put').mockResolvedValue({ data: { data: { progress_percent: 100 } } })
-    const wrapper = mount(AssessmentRunnerPage, { props: { scaleId: '1' } })
+    const wrapper = mount(AssessmentRunnerPage, {
+      props: { scaleId: '1' },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
     await flushPromises()
 
     expect(wrapper.text()).toContain('1 / 2')
@@ -50,5 +53,22 @@ describe('职业测评流程', () => {
     await wrapper.get('[data-test="retry"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('暂无可用测评')
+  })
+
+  it('90 天重测冷却期返回 409 时展示提示且不加载题目', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/scales/2001') return { data: { data: { scale_dict_id: 2001, name: '职业兴趣', version: '1.0', questions: [{ id: 'q1', dimension: 'I', prompt: '题1' }] } } }
+      return { data: { data: [{ record_id: 7, scale_dict_id: 2001, record_status: 'SUBMITTED' }] } }
+    })
+    vi.spyOn(api, 'post').mockRejectedValue({
+      response: { status: 409, data: { code: 'ASSESSMENT_COOLDOWN', message: '该量表需间隔 90 天才可重测，冷却期剩余 90 天' } },
+    })
+    const wrapper = mount(AssessmentRunnerPage, {
+      props: { scaleId: '2001' },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-test="cooldown-alert"]').text()).toContain('90 天')
+    expect(wrapper.findAll('.q-card')).toHaveLength(0)
   })
 })

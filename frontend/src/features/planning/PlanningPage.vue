@@ -98,7 +98,8 @@ onMounted(loadGoals)
   <section class="wrap">
     <div class="head">
       <div>
-        <h2>智能规划（DeepSeek AI Agent）</h2>
+        <span class="eyebrow">DEEPSEEK AI AGENT</span>
+        <h2>智能规划</h2>
         <p class="sub">系统基于主目标、能力证据、知识检索和每周可用时间生成可编辑草案；激活前绝不会写入正式任务。</p>
       </div>
       <div class="head-actions">
@@ -213,6 +214,8 @@ onMounted(loadGoals)
 <style scoped>
 .wrap { display: grid; gap: 1rem; }
 .head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; }
+.head h2 { font-size: 36px; line-height: 1.25; margin: .2rem 0 .35rem; }
+.eyebrow { color: #2563eb; font-size: .75rem; font-weight: 800; letter-spacing: .12em; }
 .head-actions { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
 .sub { color: #64748b; }
 .link-btn { padding: .75rem 1rem; border-radius: 10px; border: 1px solid #cbd5e1; background: white; color: #1e3a8a; text-decoration: none; font-weight: 700; }

@@ -29,7 +29,7 @@ def test_resume_items_are_confirmed_before_profile_recompute() -> None:
     client = build_client()
     uploaded = client.post(
         "/api/resumes",
-        files={"file": ("resume.txt", "Python 项目开发与数据分析", "text/plain")},
+        files={"file": ("resume.md", "Python 项目开发与数据分析".encode("utf-8"), "text/markdown")},
         data={"purpose": "能力画像"},
     )
 
@@ -64,9 +64,13 @@ def test_resume_upload_rejects_unsafe_files_without_partial_document() -> None:
         "/api/resumes",
         files={"file": ("resume.exe", b"x", "application/octet-stream")},
     )
+    txt_rejected = client.post(
+        "/api/resumes",
+        files={"file": ("resume.txt", b"Python", "text/plain")},
+    )
     oversized = client.post(
         "/api/resumes",
-        files={"file": ("resume.txt", b"x" * (10_485_760 + 1), "text/plain")},
+        files={"file": ("resume.md", b"x" * (10_485_760 + 1), "text/markdown")},
     )
     pdf = BytesIO()
     writer = PdfWriter()
@@ -78,6 +82,7 @@ def test_resume_upload_rejects_unsafe_files_without_partial_document() -> None:
     )
 
     assert invalid.status_code == 400
+    assert txt_rejected.status_code == 400
     assert oversized.status_code == 413
     assert valid_pdf.status_code == 201
     assert valid_pdf.json()["data"]["parse_status"] == "PARSED"

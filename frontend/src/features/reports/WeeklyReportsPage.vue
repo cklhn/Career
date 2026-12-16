@@ -69,8 +69,8 @@ onMounted(load)
     <div class="heading">
       <div>
         <span>WEEKLY REVIEW</span>
-        <h2>成长周报与动态复盘</h2>
-        <p>事实指标严格来自任务与打卡流水，AI 仅撰写复盘与调整建议，学生可采纳、修改或驳回。</p>
+        <h2>成长周报</h2>
+        <p>成长周报与动态复盘：事实指标严格来自任务与打卡流水，AI 仅撰写复盘与调整建议，学生可采纳、修改或驳回。</p>
       </div>
       <div class="head-actions">
         <button type="button" class="secondary" @click="loadAlerts">{{ showAlerts ? '收起进度预警' : '进度停滞提醒' }}</button>
@@ -140,7 +140,7 @@ onMounted(load)
 .heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .head-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .heading span { color: #2563eb; font-size: .72rem; font-weight: 800; letter-spacing: .13em; }
-.heading h2 { margin: .25rem 0; }
+.heading h2 { margin: .25rem 0; font-size: 36px; line-height: 1.25; }
 .heading p, .sub { color: #64748b; }
 .report-card { display: flex; align-items: center; gap: 2rem; padding: 1.5rem; background: white; }
 .report-main { flex: 1; display: grid; gap: .6rem; }

@@ -129,4 +129,22 @@ describe('登录与会话', () => {
     }))
     expect(localStorage.getItem('career.access_token')).toBe('reg-access-1')
   })
+
+  it('校验登录账号最长 32 位与密码最少 8 位', async () => {
+    const pinia = createPinia()
+    const router = createCareerRouter(createMemoryHistory(), pinia)
+    const wrapper = mount(LoginPage, { global: { plugins: [pinia, router] } })
+
+    const idInput = wrapper.get('[data-test="identifier"]')
+    await idInput.setValue('a'.repeat(33))
+    await idInput.trigger('blur')
+    expect((idInput.element as HTMLInputElement).checkValidity()).toBe(false)
+    expect(wrapper.get('[data-test="identifier-error"]').text()).toContain('32')
+
+    const pwdInput = wrapper.get('[data-test="password"]')
+    await pwdInput.setValue('1234567')
+    await pwdInput.trigger('blur')
+    expect((pwdInput.element as HTMLInputElement).checkValidity()).toBe(false)
+    expect(wrapper.get('[data-test="password-error"]').text()).toContain('8')
+  })
 })

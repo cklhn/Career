@@ -12,6 +12,10 @@ interface Scale {
   version: string
   description?: string
   item_count: number
+  in_cooldown?: boolean
+  cooldown_until?: string | null
+  cooldown_remaining_days?: number
+  latest_record_id?: number | null
 }
 const state = ref<'loading' | 'error' | 'empty' | 'ready'>('loading')
 const scales = ref<Scale[]>([])
@@ -90,8 +94,8 @@ onMounted(load)
   <section>
     <div class="head">
       <div>
-        <h2>职业测评与自我探索</h2>
-        <p class="sub">提交后的测评结果将自动参与「目标库契合对照」与「DeepSeek 智能规划 / AI 生涯对话」，同时严格遵循非临床探索边界，不做心理诊断与职业定论。</p>
+        <h2>职业测评</h2>
+        <p class="sub">职业测评与自我探索：提交后的测评结果将自动参与「目标库契合对照」与「DeepSeek 智能规划 / AI 生涯对话」，同时严格遵循非临床探索边界，不做心理诊断与职业定论。</p>
       </div>
       <div class="tabs">
         <button type="button" :class="{ active: tab === 'scales' }" @click="tab = 'scales'">测评量表</button>
@@ -107,8 +111,17 @@ onMounted(load)
             <span class="kind">{{ kindLabels[scale.kind] || scale.kind }}</span>
             <h3>{{ scale.name }}</h3>
             <p v-if="scale.description" class="desc">{{ scale.description }}</p>
-            <p class="meta">{{ scale.item_count }} 题 · 版本 {{ scale.version }}</p>
-            <RouterLink class="start-link" :to="`/assessments/${scale.scale_dict_id}`">开始或继续作答 →</RouterLink>
+            <p class="meta">
+              {{ scale.item_count }} 题 · 版本 {{ scale.version }}
+              <template v-if="scale.code"> · <code>{{ scale.code }}@{{ scale.version }}</code></template>
+            </p>
+            <p v-if="scale.in_cooldown" class="cooldown-tip" data-test="cooldown-tip">
+              90 天重测冷却中：剩余 {{ scale.cooldown_remaining_days }} 天（预计可于 {{ (scale.cooldown_until || '').slice(0, 10) }} 重测）
+            </p>
+            <div class="card-links">
+              <RouterLink v-if="scale.in_cooldown && scale.latest_record_id" class="start-link" :to="`/assessment-reports/${scale.latest_record_id}`">查看最近报告 →</RouterLink>
+              <RouterLink class="start-link" :to="`/assessments/${scale.scale_dict_id}`">{{ scale.in_cooldown ? '查看冷却提示 →' : '开始或继续作答 →' }}</RouterLink>
+            </div>
           </article>
         </div>
         <p class="admin-tip">提示：系统管理员（<code>admin</code>）可在后台「测评套卷管理」中自定义新增套卷、增删改题目或下架套卷，变更会即时同步至此页面。</p>
@@ -147,7 +160,10 @@ onMounted(load)
 
 <style scoped>
 .head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+.head h2 { font-size: 36px; line-height: 1.25; margin: 0 0 .35rem; }
 .sub, .meta { color: #64748b; }
+.cooldown-tip { margin: 0; padding: .45rem .7rem; border-radius: 8px; background: #fef3c7; color: #92400e; font-size: .86rem; font-weight: 600; }
+.card-links { display: flex; gap: 1rem; flex-wrap: wrap; }
 .desc { color: #334155; font-size: .92rem; line-height: 1.6; margin: 0; }
 .admin-tip { margin-top: 1rem; color: #64748b; font-size: .88rem; }
 .tabs { display: flex; gap: .5rem; }

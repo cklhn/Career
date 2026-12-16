@@ -19,6 +19,8 @@ const error = ref('')
 const notice = ref('')
 const resumeId = ref<string | number>('')
 const fileName = ref('')
+const parseProgress = ref<number | null>(null)
+const parseStage = ref('')
 const candidates = ref<Candidate[]>([])
 const docConfirmed = ref<Candidate[]>([])
 const evidence = ref<Evidence[]>([])
@@ -69,23 +71,49 @@ const radarOption = computed(() => {
   }
 })
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
 async function upload(event: Event) {
   error.value = ''
   notice.value = ''
+  parseProgress.value = null
+  parseStage.value = ''
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
-  if (!/\.(pdf|docx|txt|md)$/i.test(file.name)) { error.value = '仅支持 PDF、DOCX 或 TXT / MD 文件'; return }
+  if (!/\.(pdf|docx|md)$/i.test(file.name)) { error.value = '仅支持 PDF、DOCX 和 MD 文件'; return }
   if (file.size > 10_485_760) { error.value = '文件不能超过 10MB'; return }
-  fileName.value = `${file.name} (${Math.round(file.size / 1024)} KB)`
+  fileName.value = `${file.name} (${formatFileSize(file.size)})`
+  parseProgress.value = 10
+  parseStage.value = '上传中'
   const body = new FormData(); body.append('file', file)
-  const response = await api.post('/resumes', body)
-  resumeId.value = response.data.data.document_id
-  docConfirmed.value = []
-  candidates.value = response.data.data.parsed_items.map((item: any) => ({
-    ...item,
-    demonstrated_level: item.demonstrated_level ?? 3,
-    confirmed: false,
-  }))
+  try {
+    const response = await api.post('/resumes', body, {
+      onUploadProgress: (progressEvent: any) => {
+        if (progressEvent?.total) {
+          const pct = Math.min(85, Math.max(10, Math.round((progressEvent.loaded / progressEvent.total) * 85)))
+          parseProgress.value = pct
+          parseStage.value = pct >= 85 ? '解析中' : '上传中'
+        }
+      },
+    })
+    parseProgress.value = 100
+    parseStage.value = '解析完成'
+    resumeId.value = response.data.data.document_id
+    docConfirmed.value = []
+    candidates.value = response.data.data.parsed_items.map((item: any) => ({
+      ...item,
+      demonstrated_level: item.demonstrated_level ?? 3,
+      confirmed: false,
+    }))
+  } catch (err: any) {
+    parseProgress.value = null
+    parseStage.value = ''
+    error.value = err?.response?.data?.message || '简历上传或解析失败，请稍后重试'
+  }
 }
 
 async function confirm(candidate: Candidate) {
@@ -126,8 +154,12 @@ async function confirmAll() {
 async function updateProfile() {
   error.value = ''
   notice.value = ''
-  profile.value = (await api.post('/competency/profiles/recompute', { reason: 'RESUME_CONFIRMED' })).data.data
-  notice.value = `能力画像已更新至版本 V${profile.value.version_no}，目标对照将立即引用最新证据。`
+  try {
+    profile.value = (await api.post('/competency/profiles/recompute', { reason: 'RESUME_CONFIRMED' })).data.data
+    notice.value = `能力画像已更新至版本 V${profile.value.version_no}，目标对照将立即引用最新证据。`
+  } catch (err: any) {
+    error.value = err?.response?.data?.message || '更新能力画像失败，请确认已覆盖至少 60% 维度'
+  }
 }
 
 async function loadHistory() {
@@ -167,14 +199,18 @@ onMounted(async () => {
     <div class="head">
       <div>
         <h2>能力画像与证据</h2>
-        <p class="sub">上传简历（支持 PDF / DOCX / MD / TXT，DeepSeek 自动抽取结构化经历）后逐条或批量核对确认，确认后的证据将直接用于五维雷达图与目标岗位能力对照。</p>
+        <p class="sub">上传简历（支持 PDF / DOCX / MD，DeepSeek 自动抽取结构化经历）后逐条或批量核对确认，确认后的证据将直接用于五维雷达图与目标岗位能力对照。</p>
       </div>
       <button type="button" class="secondary" @click="loadHistory">刷新历史画像与版本对比</button>
     </div>
 
     <article class="upload-box">
-      <input type="file" accept=".pdf,.docx,.txt,.md" @change="upload" />
-      <span class="sub">{{ fileName || '未选择任何文件（≤10MB）' }}</span>
+      <input type="file" accept=".pdf,.docx,.md" @change="upload" />
+      <span class="sub" data-test="file-name">{{ fileName || '未选择任何文件（仅支持 PDF、DOCX、MD，≤10MB）' }}</span>
+      <div v-if="parseProgress !== null" class="progress-wrap">
+        <span data-test="parse-progress">{{ parseStage }} {{ parseProgress }}%</span>
+        <div class="progress-track"><i :style="{ width: `${parseProgress}%` }" /></div>
+      </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="notice" class="ok">{{ notice }}</p>
     </article>
@@ -249,6 +285,11 @@ onMounted(async () => {
 <style scoped>
 .wrap { display: grid; gap: 1rem; }
 .head, .draft-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.head h2 { font-size: 36px; line-height: 1.25; margin: 0 0 .35rem; }
+.progress-wrap { display: grid; gap: .35rem; max-width: 420px; color: #0f766e; font-size: .9rem; font-weight: 600; }
+.progress-track { height: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.progress-track i { display: block; height: 100%; background: #0d9488; transition: width .2s ease; }
+[role="alert"] { color: #b91c1c; font-weight: 600; margin: 0; }
 .sub { color: #64748b; }
 .ok { color: #0f766e; font-weight: 700; margin: 0; }
 .upload-box, .panel { padding: 1.25rem; background: white; display: grid; gap: .75rem; }

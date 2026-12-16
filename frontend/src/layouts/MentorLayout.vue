@@ -24,9 +24,9 @@ async function logout() {
 </template>
 
 <style scoped>
-.role-layout { padding: 1.5rem 2rem; border-top: 4px solid #0d9488; }
+.role-layout { padding: 1.5rem 2rem; border-top: 3px solid #0d9488; }
 .role-bar { max-width: 1280px; margin: 0 auto 1.25rem; display: flex; justify-content: space-between; align-items: center; }
-.role-bar h2 { margin: .2rem 0 0; }
+.role-bar h2 { margin: .2rem 0 0; font-size: 36px; line-height: 1.25; }
 .badge { color: #0d9488; font-size: .75rem; font-weight: 800; letter-spacing: .12em; }
 .secondary { background: white; color: #334155; border: 1px solid #cbd5e1; box-shadow: none; }
 </style>

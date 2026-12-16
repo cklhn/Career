@@ -32,9 +32,29 @@ async function logout() {
 </template>
 
 <style scoped>
-.layout { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 72px); }
-aside { display: flex; flex-direction: column; gap: 1rem; padding: 1.5rem; color: white; background: #1e3a8a; }
-aside a { color: #dbeafe; text-decoration: none; }
+.layout { min-height: calc(100vh - 74px); }
+aside {
+  position: fixed;
+  top: 74px;
+  left: 0;
+  width: 430px;
+  height: calc(100vh - 74px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: .85rem;
+  padding: 2rem;
+  color: white;
+  background: #1e3a8a;
+  z-index: 10;
+}
+aside strong { font-size: 24px; line-height: 1.3; margin-bottom: .5rem; }
+aside a { color: #dbeafe; text-decoration: none; font-size: 16px; padding: .45rem .75rem; border-radius: 8px; }
+aside a.router-link-exact-active { background: rgba(255, 255, 255, .14); color: white; font-weight: 700; }
 button { margin-top: auto; }
-main { padding: 2rem; }
+main { margin-left: 430px; min-width: 0; padding: 2rem; }
+@media (max-width: 1023px) {
+  aside { position: static; width: 100%; height: auto; padding: 1.25rem; }
+  main { margin-left: 0; padding: 1rem; }
+}
 </style>

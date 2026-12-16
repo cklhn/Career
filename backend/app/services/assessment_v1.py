@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.core.errors import BizError, ForbiddenError
 from app.repositories.assessment_v1 import AssessmentDraft, AssessmentV1Repository, ScaleSpec
@@ -150,9 +150,52 @@ class AssessmentV1Service:
         )
         return result
 
+    COOLDOWN_DAYS = 90
+
     # ---------------- Student Assessment Taking & Reports ----------------
+    async def cooldown_map(self, student_id: int) -> dict[int, dict]:
+        records = await self.repository.list_for_student(student_id)
+        now = datetime.now(UTC)
+        latest_submitted: dict[int, tuple[datetime, int]] = {}
+        for rec in records:
+            if rec.record_status != "SUBMITTED" or rec.submitted_at is None:
+                continue
+            ts = rec.submitted_at if rec.submitted_at.tzinfo else rec.submitted_at.replace(tzinfo=UTC)
+            prev = latest_submitted.get(rec.scale_dict_id)
+            if prev is None or ts > prev[0]:
+                latest_submitted[rec.scale_dict_id] = (ts, rec.record_id)
+        result: dict[int, dict] = {}
+        for scale_id, (submitted_at, record_id) in latest_submitted.items():
+            until = submitted_at + timedelta(days=self.COOLDOWN_DAYS)
+            if now < until:
+                delta = until - now
+                remaining_days = max(1, delta.days + (1 if delta.seconds > 0 else 0))
+                result[scale_id] = {
+                    "in_cooldown": True,
+                    "cooldown_until": until.isoformat(),
+                    "cooldown_remaining_days": remaining_days,
+                    "latest_record_id": record_id,
+                }
+        return result
+
     async def start(self, student_id: int, scale_dict_id: int) -> AssessmentDraft:
-        return await self.repository.start(student_id, await self.get_scale(scale_dict_id))
+        scale = await self.get_scale(scale_dict_id)
+        records = await self.repository.list_for_student(student_id)
+        has_draft = any(
+            rec.scale_dict_id == scale_dict_id and rec.record_status == "DRAFT"
+            for rec in records
+        )
+        if not has_draft:
+            cooldown = (await self.cooldown_map(student_id)).get(scale_dict_id)
+            if cooldown is not None:
+                raise BizError(
+                    "ASSESSMENT_COOLDOWN",
+                    f"该量表需间隔 {self.COOLDOWN_DAYS} 天才可重测，冷却期剩余 "
+                    f"{cooldown['cooldown_remaining_days']} 天"
+                    f"（预计可于 {cooldown['cooldown_until'][:10]} 重新作答）",
+                    409,
+                )
+        return await self.repository.start(student_id, scale)
 
     async def save_answers(
         self, student_id: int, record_id: int, answers: dict[str, int], trace_id: str
