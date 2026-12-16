@@ -69,7 +69,7 @@ const aiEdit = reactive({
   model_name: 'DeepSeek-V4-Flash-0731-W8A8',
   temperature: 0.3,
   top_p: 1.0,
-  max_tokens: 2048,
+  max_tokens: 61440,
   frequency_penalty: 0.0,
   presence_penalty: 0.0,
   seed: null as number | null,
@@ -400,7 +400,7 @@ async function openConfig() {
   aiEdit.model_name = aiConfig.value.model_name || 'DeepSeek-V4-Flash-0731-W8A8'
   aiEdit.temperature = aiConfig.value.temperature ?? 0.3
   aiEdit.top_p = aiConfig.value.top_p ?? 1.0
-  aiEdit.max_tokens = aiConfig.value.max_tokens ?? 2048
+  aiEdit.max_tokens = aiConfig.value.max_tokens ?? 61440
   aiEdit.frequency_penalty = aiConfig.value.frequency_penalty ?? 0.0
   aiEdit.presence_penalty = aiConfig.value.presence_penalty ?? 0.0
   aiEdit.seed = aiConfig.value.seed ?? null

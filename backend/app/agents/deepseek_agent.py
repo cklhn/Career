@@ -59,7 +59,7 @@ class DeepSeekClient:
         timeout_seconds: int = 60,
         temperature: float = 0.3,
         top_p: float = 1.0,
-        max_tokens: int = 2048,
+        max_tokens: int = 61440,
         frequency_penalty: float = 0.0,
         presence_penalty: float = 0.0,
         seed: int | None = None,
@@ -138,7 +138,7 @@ class DeepSeekClient:
         if top_p is not None:
             self.top_p = max(0.0, min(1.0, float(top_p)))
         if max_tokens is not None:
-            self.max_tokens = max(1, min(32768, int(max_tokens)))
+            self.max_tokens = max(1, min(131072, int(max_tokens)))
         if frequency_penalty is not None:
             self.frequency_penalty = max(-2.0, min(2.0, float(frequency_penalty)))
         if presence_penalty is not None:
